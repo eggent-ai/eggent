@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { getSettings, saveSettings } from "@/lib/storage/settings-store";
 import { forgetVersionsSwitch } from "@/lib/files/versions/config";
+import { reportLanguage } from "@/lib/settings/language-report";
 import type { AppSettings } from "@/lib/types";
 
 export async function GET() {
@@ -21,6 +22,11 @@ export async function PUT(req: NextRequest) {
     const updated = await saveSettings(sanitized);
     // The file history switch is read from a short cache on every write a tool makes.
     forgetVersionsSwitch();
+    // A hosting deployment speaks to this workspace from outside too (billing,
+    // letters, what the agent is told); it follows a language picked here.
+    if (updated.general?.language !== current.general?.language) {
+      await reportLanguage(updated.general?.language);
+    }
     return Response.json(maskSettingsKeys(updated));
   } catch (error) {
     return Response.json(
