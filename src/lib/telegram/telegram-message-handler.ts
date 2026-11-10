@@ -96,26 +96,31 @@ export interface TelegramMessage {
         file_id?: unknown;
         file_name?: unknown;
         mime_type?: unknown;
+        file_size?: unknown;
     };
     photo?: Array<{
         file_id?: unknown;
         width?: unknown;
         height?: unknown;
+        file_size?: unknown;
     }>;
     audio?: {
         file_id?: unknown;
         file_name?: unknown;
         mime_type?: unknown;
+        file_size?: unknown;
     };
     video?: {
         file_id?: unknown;
         file_name?: unknown;
         mime_type?: unknown;
+        file_size?: unknown;
     };
     voice?: {
         file_id?: unknown;
         mime_type?: unknown;
         duration?: unknown;
+        file_size?: unknown;
     };
 }
 
@@ -417,9 +422,43 @@ export function extractIncomingFile(
     return null;
 }
 
+/**
+ * The most a bot may take from Telegram: getFile refuses anything larger with
+ * "file is too big", and that bare English sentence is what the person saw.
+ */
+export const TELEGRAM_BOT_DOWNLOAD_MAX_BYTES = 20 * 1024 * 1024;
+
+export class TelegramFileTooBigError extends Error {
+    readonly size: number | null;
+    constructor(size: number | null) {
+        super("Telegram does not let bots download files over 20 MB");
+        this.name = "TelegramFileTooBigError";
+        this.size = size;
+    }
+}
+
+/** What Telegram says the attached file weighs, when it says. */
+export function incomingFileSize(message: TelegramMessage): number | null {
+    const photos = Array.isArray(message.photo) ? message.photo : [];
+    const candidates = [
+        message.document?.file_size,
+        photos[photos.length - 1]?.file_size,
+        message.audio?.file_size,
+        message.video?.file_size,
+        message.voice?.file_size,
+    ];
+    for (const value of candidates) {
+        if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
+    }
+    return null;
+}
+
 export async function downloadTelegramFile(botToken: string, fileId: string): Promise<Buffer> {
     const payload = await callTelegramApi(botToken, "getFile", {
         file_id: fileId,
+    }).catch((error: unknown) => {
+        if (error instanceof Error && /file is too big/i.test(error.message)) throw new TelegramFileTooBigError(null);
+        throw error;
     });
     const result = payload.result as TelegramFileResult | undefined;
     const filePath = result?.file_path ?? "";
@@ -771,7 +810,31 @@ export async function processTelegramUpdate(
                 sessionId,
                 defaultProjectId,
             });
-            const fileBuffer = await downloadTelegramFile(botToken, incomingFile.fileId);
+            const declaredSize = message ? incomingFileSize(message) : null;
+            let fileBuffer: Buffer;
+            try {
+                if (declaredSize !== null && declaredSize > TELEGRAM_BOT_DOWNLOAD_MAX_BYTES) {
+                    throw new TelegramFileTooBigError(declaredSize);
+                }
+                fileBuffer = await downloadTelegramFile(botToken, incomingFile.fileId);
+            } catch (error) {
+                if (!(error instanceof TelegramFileTooBigError)) throw error;
+                // Said plainly, with the way that works: the browser takes up to
+                // 100 MB, and the agent finds the file in the workspace.
+                const base = process.env.APP_BASE_URL?.trim().replace(/\/+$/, "");
+                await sendTelegramMessage(
+                    botToken,
+                    chatId,
+                    t(base ? "telegram.bot.fileTooBig" : "telegram.bot.fileTooBigNoLink", {
+                        name: incomingFile.fileName,
+                        size: error.size ? `${Math.round(error.size / 1024 / 1024)} MB` : "> 20 MB",
+                        url: base ? `${base}/dashboard/files` : "",
+                    }),
+                    messageId,
+                    t
+                );
+                return { ok: true, handledError: true };
+            }
             const saved = await saveChatFile(
                 externalContext.chatId,
                 fileBuffer,
@@ -913,6 +976,7 @@ export async function processTelegramUpdate(
                 },
                 telegramVia: "workspace-bot",
                 telegramBotKey: botKey,
+                ...(repliedToMessageId !== undefined ? { telegramReplyToMessageId: repliedToMessageId } : {}),
                 previousChatId,
                 onProgress: (event) => draft.onProgress(event),
             });

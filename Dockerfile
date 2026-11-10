@@ -44,6 +44,11 @@ ENV XDG_CACHE_HOME=/app/data/.cache
 
 RUN mkdir -p "${TMPDIR}" "${PLAYWRIGHT_BROWSERS_PATH}" "${npm_config_cache}" "${XDG_CACHE_HOME}"
 
+# fd-find and ripgrep are what the agent's find and grep tools run. Without
+# them on the system the runtime downloads them from GitHub at first use, and
+# that download fails behind a shared address (GitHub's anonymous API quota):
+# find then answered "fd is not available" in every workspace. The runtime
+# accepts Debian's `fdfind` name as it is.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     bash \
@@ -52,6 +57,7 @@ RUN apt-get update \
     curl \
     dnsutils \
     ffmpeg \
+    fd-find \
     file \
     git \
     jq \

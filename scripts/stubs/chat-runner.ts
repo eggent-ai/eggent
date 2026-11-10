@@ -19,8 +19,9 @@ export async function joinActiveRun(): Promise<null> {
   return null;
 }
 
-export async function runPiAgentText(options: { chatId: string; userMessage: string }): Promise<string> {
-  const holder = globalThis as { __eggentTestRunner?: TestRunner; __eggentTestRuns?: string[] };
+export async function runPiAgentText(options: { chatId: string; userMessage: string; runtimeData?: Record<string, unknown> }): Promise<string> {
+  const holder = globalThis as { __eggentTestRunner?: TestRunner; __eggentTestRuns?: string[]; __eggentTestRuntimeData?: Array<Record<string, unknown> | undefined> };
+  (holder.__eggentTestRuntimeData ??= []).push(options.runtimeData);
   const runner = holder.__eggentTestRunner || {};
   (holder.__eggentTestRuns ??= []).push(options.chatId);
   const reply = runner.reply ?? `answer in ${options.chatId}`;

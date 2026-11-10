@@ -117,7 +117,8 @@ export function createTelegramTools(options: TelegramToolsOptions): ToolDefiniti
         const result = asPhoto
           ? await sendTelegramPhoto(destination, payload)
           : await sendTelegramDocument(destination, payload);
-        if (!params.chat) await options.afterOwnChat(destination, result, "file", ctx);
+        // Remembered with the message, so a reply to it ("make it like this one") can name the file.
+        if (!params.chat) await options.afterOwnChat(destination, result.success ? { ...result, file: resolvedPath } : result, "file", ctx);
         return textResult(JSON.stringify({
           success: result.success,
           via: result.via,

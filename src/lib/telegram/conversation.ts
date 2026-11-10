@@ -1,5 +1,6 @@
 import fs from "fs/promises";
 import path from "path";
+import { getChatFiles } from "@/lib/storage/chat-files-store";
 import { getChat } from "@/lib/storage/chat-store";
 import {
   getOrCreateExternalSession,
@@ -49,6 +50,8 @@ export const RELAY_BOT_KEY = "relay";
 interface RouteRecord {
   chatId: string;
   at: string;
+  /** The file a message of ours carried, so a reply to the picture can point at it. */
+  file?: string;
 }
 
 interface RoutesFile {
@@ -128,15 +131,17 @@ export async function recordTelegramMessages(input: {
   telegramChatId: string | number;
   messageIds: readonly number[] | undefined;
   chatId: string | null | undefined;
+  file?: string | null;
 }): Promise<void> {
   const ids = (input.messageIds ?? []).filter((id) => Number.isInteger(id) && id > 0);
   const chatId = input.chatId?.trim();
   if (!ids.length || !chatId) return;
   const at = new Date().toISOString();
+  const sent = input.file?.trim();
   try {
     await mutateRoutes((file) => {
       for (const id of ids) {
-        file.routes[routeKey(input.botKey, input.telegramChatId, id)] = { chatId, at };
+        file.routes[routeKey(input.botKey, input.telegramChatId, id)] = { chatId, at, ...(sent ? { file: sent } : {}) };
       }
     });
   } catch (error) {
@@ -154,6 +159,45 @@ export async function chatForTelegramMessage(input: {
   const record = (await readRoutes()).routes[routeKey(input.botKey, input.telegramChatId, input.messageId)];
   if (!record?.chatId) return null;
   return (await getChat(record.chatId)) ? record.chatId : null;
+}
+
+const INCOMING_KINDS = ["photo", "document", "video", "audio", "voice", "file"];
+
+/**
+ * The file a replied-to Telegram message carried, while it is still on disk.
+ *
+ * A reply to a picture says "make it like this one" and Telegram hands over
+ * only the caption: without the file the agent answered "I don't see an
+ * example". Ours are remembered when they go out; one the person sent earlier
+ * is in the chat's files under the message's number (photo-<id>.jpg, or
+ * <id>-name for a document).
+ */
+export async function fileForTelegramMessage(input: {
+  botKey: string;
+  telegramChatId: string | number;
+  messageId: number;
+  chatId?: string | null;
+}): Promise<string | null> {
+  if (!Number.isInteger(input.messageId) || input.messageId <= 0) return null;
+  const record = (await readRoutes()).routes[routeKey(input.botKey, input.telegramChatId, input.messageId)];
+  if (record?.file && await isFile(record.file)) return record.file;
+  const chatId = input.chatId?.trim();
+  if (!chatId) return null;
+  const id = String(input.messageId);
+  const files = await getChatFiles(chatId).catch(() => []);
+  const own = files.find((file) =>
+    file.name.startsWith(`${id}-`)
+    || INCOMING_KINDS.some((kind) => file.name === `${kind}-${id}` || file.name.startsWith(`${kind}-${id}.`))
+  );
+  return own?.path ?? null;
+}
+
+async function isFile(target: string): Promise<boolean> {
+  try {
+    return (await fs.stat(target)).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -224,6 +268,7 @@ export async function afterTelegramDelivery(input: {
     telegramChatId: input.destination.chatId,
     messageIds: input.result.messageIds,
     chatId,
+    file: input.result.file,
   });
   try {
     const sessionId = await sessionForDestination(input.destination, input.result.sessionId);

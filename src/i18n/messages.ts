@@ -1259,6 +1259,8 @@ const enMessages = {
   "telegram.bot.fileSaved": "File \"{name}\" saved to chat files.",
   "telegram.bot.unsupported": "Only text messages, voice messages, and file uploads are supported right now.",
   "telegram.bot.attachedFile": "Attached file: {name}",
+  "telegram.bot.fileTooBig": "\"{name}\" is {size}, and Telegram does not let bots take files over 20 MB. Upload it in the browser instead: {url} (Files, up to 100 MB at a time), then tell me here which folder it is in. Or send it in parts under 20 MB each.",
+  "telegram.bot.fileTooBigNoLink": "\"{name}\" is {size}, and Telegram does not let bots take files over 20 MB. Open the workspace in a browser and upload it in Files (up to 100 MB at a time), then tell me here which folder it is in. Or send it in parts under 20 MB each.",
   "telegram.bot.processingFailed": "Failed to process the message.",
   "telegram.bot.errorPrefix": "Error: {error}",
   "telegram.bot.projectNotFound": "Project \"{project}\" not found",

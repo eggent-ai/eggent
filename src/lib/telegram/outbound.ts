@@ -242,6 +242,8 @@ export interface TelegramSendResult {
   messageIds?: number[];
   /** The relay's word on which conversation the person is in. */
   sessionId?: string;
+  /** The workspace file that went out, when one did: a reply to the message can then name it. */
+  file?: string;
 }
 
 /**

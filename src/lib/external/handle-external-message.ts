@@ -31,6 +31,7 @@ import {
 } from "@/lib/telegram/outbound";
 import {
   chatForTelegramMessage,
+  fileForTelegramMessage,
   moveSessionToChat,
   RELAY_BOT_KEY,
 } from "@/lib/telegram/conversation";
@@ -470,7 +471,7 @@ async function resolveExternalMessageRunContext(
         instructions:
           t("api.external.publicModeInstructions"),
       }
-    : input.runtimeData;
+    : await withRepliedToFile(input, resolvedChatId);
 
   return {
     session,
@@ -490,6 +491,32 @@ function telegramRuntimeOf(toolRuntimeData: Record<string, unknown> | undefined)
   const raw = toolRuntimeData?.telegram as Record<string, unknown>;
   const botToken = typeof raw.botToken === "string" && raw.botToken.trim() ? raw.botToken.trim() : undefined;
   return { chatId, ...(botToken ? { botToken } : {}) };
+}
+
+/**
+ * A reply to a message that carried a file - a picture we sent, a photo the
+ * person sent earlier - names that file for the agent. Telegram passes only the
+ * caption, and "make it like this one" then had nothing to point at.
+ */
+async function withRepliedToFile(
+  input: HandleExternalMessageInput,
+  chatId: string
+): Promise<Record<string, unknown> | undefined> {
+  const runtimeData = input.runtimeData;
+  const telegram = runtimeData?.telegram;
+  if (!input.telegramReplyToMessageId || !telegram || typeof telegram !== "object" || Array.isArray(telegram)) {
+    return runtimeData;
+  }
+  const telegramChatId = telegramChatIdOf(input.toolRuntimeData);
+  if (telegramChatId === null) return runtimeData;
+  const file = await fileForTelegramMessage({
+    botKey: input.telegramBotKey || RELAY_BOT_KEY,
+    telegramChatId,
+    messageId: input.telegramReplyToMessageId,
+    chatId,
+  }).catch(() => null);
+  if (!file) return runtimeData;
+  return { ...runtimeData, telegram: { ...(telegram as Record<string, unknown>), inReplyToFile: file } };
 }
 
 function telegramChatIdOf(toolRuntimeData: Record<string, unknown> | undefined): string | number | null {

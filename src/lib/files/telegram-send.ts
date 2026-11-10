@@ -98,7 +98,7 @@ export async function sendWorkspaceFileToTelegram(input: {
   const asPhoto = looksLikePhoto(file.name);
   const result = asPhoto ? await sendTelegramPhoto(destination, payload) : await sendTelegramDocument(destination, payload);
   if (!result.success) return { ok: false, reason: "failed", error: result.error };
-  if (input.chatId) await afterTelegramDelivery({ destination, result, chatId: input.chatId });
+  if (input.chatId) await afterTelegramDelivery({ destination, result: { ...result, file: file.absolute }, chatId: input.chatId });
   return { ok: true, name: file.name, size: file.size, sentAs: asPhoto ? "photo" : "document" };
 }
 

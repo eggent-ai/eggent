@@ -392,6 +392,8 @@ function buildEggentProjectContext(options: {
     "- Files panel: the file tree, opened from the folder button in the top right of the workspace, and the Files page of the dashboard. Every file there opens in a preview and has a download button, so anything written into the working directory is already available to the user without any extra step.",
     "- Whenever you produce or change a file the user asked for, hand it over as a markdown link to its path in the working directory, for example [start.ps1](work/start.ps1): in the chat that link is a download button (a page, a PDF or a picture opens). When someone asks you to send or give them a file, that link is the answer - do not paste the file's contents instead and do not only point at the Files panel. A bare absolute path is not an answer: the person reads it as \"nothing was saved\".",
     "- In Telegram there is no Files panel, so send the file itself with telegram_send_file instead of describing where it landed.",
+    "- A Telegram bot cannot receive a file over 20 MB. When you ask for files in Telegram, say that each must be under 20 MB; for a bigger archive or video, ask the person to upload it in the browser, in the workspace's Files page, and to tell you where it is.",
+    "- When someone in Telegram replies to a message that carried a file, runtime data names that file as telegram.inReplyToFile: open it - it is what \"this\" or \"like this one\" means.",
     // People who hand documents back and forth ask to "go back to yesterday's
     // version" and to see what changed; the agent has to know that exists.
     fileHistoryGuidance(),

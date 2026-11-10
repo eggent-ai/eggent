@@ -339,6 +339,66 @@ await check("the oldest entries give way once the record is full", async () => {
   assert.equal(await conversation.chatForTelegramMessage({ botKey: "bot:bulk", telegramChatId: 9, messageId: 3000 }), chatA);
 });
 
+console.log("\nA reply to a message that carried a file\n");
+
+const runtimeHolder = globalThis as { __eggentTestRuntimeData?: Array<Record<string, unknown> | undefined> };
+function lastReplyFile(): unknown {
+  const all = runtimeHolder.__eggentTestRuntimeData ?? [];
+  const telegram = all[all.length - 1]?.telegram as Record<string, unknown> | undefined;
+  return telegram?.inReplyToFile;
+}
+
+await check("a reply to a picture we sent names that file for the agent", async () => {
+  const picture = path.join(workdir, "data", "projects", "dome.png");
+  fs.mkdirSync(path.dirname(picture), { recursive: true });
+  fs.writeFileSync(picture, "png");
+  await conversation.afterTelegramDelivery({
+    destination: { kind: "workspace-bot", chatId: 42, botToken: BOT_TOKEN } as never,
+    result: { success: true, messageIds: [8801], file: picture },
+    chatId: chatB,
+  });
+  await say("make it like this one", 8801);
+  assert.equal(lastReplyFile(), picture);
+});
+
+await check("a reply to a photo the person sent earlier names the saved photo", async () => {
+  const current = (await sessionChat())!;
+  const photo = path.join(workdir, "data", "chat-files", current, "photo-8802.jpg");
+  fs.mkdirSync(path.dirname(photo), { recursive: true });
+  fs.writeFileSync(photo, "jpg");
+  await say("and this one?", 8802);
+  assert.equal(fs.realpathSync(String(lastReplyFile())), fs.realpathSync(photo));
+});
+
+await check("a file that is gone is not named, and a plain message names none", async () => {
+  fs.rmSync(path.join(workdir, "data", "projects", "dome.png"));
+  await say("this?", 8801);
+  assert.equal(lastReplyFile(), undefined);
+  await say("hello again");
+  assert.equal(lastReplyFile(), undefined);
+});
+
+console.log("\nA file over Telegram's 20 MB\n");
+
+await check("is answered plainly, never downloaded and never run", async () => {
+  const before = sent.length;
+  const runsBefore = holder.__eggentTestRuns?.length ?? 0;
+  nextUpdateId += 1;
+  await processTelegramUpdate({
+    update_id: nextUpdateId,
+    message: {
+      message_id: nextUpdateId, date: 0, chat: { id: 42, type: "private" }, from: { id: 42, is_bot: false, first_name: "Test" },
+      document: { file_id: "big", file_name: "archive.zip", mime_type: "application/zip", file_size: 31 * 1024 * 1024 },
+    },
+  } as never, runtime as never);
+  const after = sent.slice(before);
+  assert.ok(!after.some((entry) => entry.method === "getFile"), "it was downloaded anyway");
+  assert.equal(holder.__eggentTestRuns?.length ?? 0, runsBefore, "a turn ran");
+  const text = String(after.find((entry) => entry.method === "sendMessage")?.body.text ?? "");
+  assert.match(text, /31 MB/);
+  assert.match(text, /20 MB/);
+});
+
 globalThis.fetch = realFetch;
 process.chdir(os.tmpdir());
 fs.rmSync(workdir, { recursive: true, force: true });
