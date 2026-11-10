@@ -25,6 +25,11 @@ async function check(name: string, fn: () => unknown) {
 const skills = [{ name: FIRST_SHIFT_SKILL }, { name: "employee-marketer" }];
 const chatsDir = path.join(root, "data", "chats");
 
+await check("off unless the deployment asks for it", async () => {
+  delete process.env.EGGENT_WELCOME_CHAT;
+  assert.equal(await welcomeDue(skills, 0, false), false);
+  process.env.EGGENT_WELCOME_CHAT = "1";
+});
 await check("a new workspace with the skill gets the question", async () => {
   assert.equal(await hasAnyChat(), false);
   assert.equal(await welcomeDue(skills, 0, false), true);

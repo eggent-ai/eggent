@@ -2032,6 +2032,7 @@ const enMessages = {
   "employees.focus.startFailed": "I could not start: the model service did not answer. Write \"start again\" and I will take the job up once more.",
   "employees.home.hired": "At work",
   "employees.home.hireFirst": "Who do you hire?",
+  "employees.home.below": "Or hire an AI employee for a whole job",
   "employees.home.hireMore": "Hire one more",
   "employees.home.more": "What else it can do",
   "employees.home.nextRun": "Next job: {when}",

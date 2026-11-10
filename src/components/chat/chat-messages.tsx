@@ -501,8 +501,10 @@ export function ChatMessages({ messages, isLoading, errorMessage, errorActions, 
   }
 
   if (showingEmpty) {
-    // Employees are skills too; on a workspace that has them they lead, and the
-    // rest of the cards fold under "what else it can do".
+    // The quick-start cards lead and the employees follow under them: the
+    // cards (a document, a morning brief in Telegram, a rival table) are what
+    // people bought after; the employees-first screen of 2-10 November sold
+    // nothing.
     const otherSkills = employeesPresent ? quickSkills.filter((skill) => !skill.employee) : quickSkills;
     return (
       // Scrolls instead of clipping: the quick-start row is taller than a short
@@ -513,7 +515,7 @@ export function ChatMessages({ messages, isLoading, errorMessage, errorActions, 
             <div className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
               <MessageCircle className="size-6" />
             </div>
-            <h2 className="mt-4 text-2xl font-semibold tracking-tight">{empty ? empty.title : employeesPresent ? t("employees.home.title") : t("chat.emptyTitle")}</h2>
+            <h2 className="mt-4 text-2xl font-semibold tracking-tight">{empty ? empty.title : t("chat.emptyTitle")}</h2>
             {empty ? (
               empty.description ? <p className="mt-2 max-w-xl text-sm leading-6 whitespace-pre-line text-muted-foreground">{empty.description}</p> : null
             ) : (
@@ -530,16 +532,8 @@ export function ChatMessages({ messages, isLoading, errorMessage, errorActions, 
             own model-facing name and description, and the first one is the
             onboarding skill - so it leads, visually and in the order.
           */}
-          {employeesPresent && !empty ? (
-            <div className="mt-8">
-              <EmployeesHome available={employees} hiredIds={hiredEmployees} />
-            </div>
-          ) : null}
-
           {otherSkills.length > 0 ? (
-            <details className="mt-8 group/skills" open={!employeesPresent}>
-              {employeesPresent ? <summary className="cursor-pointer select-none text-sm font-semibold">{t("employees.home.more")}</summary> : null}
-            <div className={employeesPresent ? "mt-3" : ""}>
+            <div className="mt-8">
               <div className="flex items-baseline justify-between gap-3">
                 <h3 className="text-sm font-semibold">{t("chat.quickStartTitle")}</h3>
                 <span className="text-xs text-muted-foreground">{t("chat.quickStartHint")}</span>
@@ -591,7 +585,12 @@ export function ChatMessages({ messages, isLoading, errorMessage, errorActions, 
                 })}
               </div>
             </div>
-            </details>
+          ) : null}
+
+          {employeesPresent && !empty ? (
+            <div className="mt-10">
+              <EmployeesHome available={employees} hiredIds={hiredEmployees} />
+            </div>
           ) : null}
         </div>
       </div>

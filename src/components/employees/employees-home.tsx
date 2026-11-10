@@ -30,7 +30,7 @@ export function EmployeesHome({ available, hiredIds }: { available: AvailableEmp
   return (
     <div className="flex flex-col gap-8" data-slot="employees-home">
       <section className="flex flex-col gap-3">
-        {hiredIds.length > 0 ? null : <h3 className="text-sm font-semibold">{t("employees.home.hireFirst")}</h3>}
+        <h3 className="text-sm font-semibold">{t(hiredIds.length > 0 ? "employees.home.title" : "employees.home.below")}</h3>
         <div className="grid gap-3 sm:grid-cols-2">
           {available.map((employee, index) => (
             <HireCard

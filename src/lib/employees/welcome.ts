@@ -19,6 +19,9 @@ export async function welcomeDue(
   hired: number,
   onboardingPending: boolean
 ): Promise<boolean> {
+  // Off unless the deployment asks for it: the welcome question (7-10 November)
+  // left 38% of new workspaces untouched, against 27% with the cards.
+  if (!["1", "true", "yes"].includes((process.env.EGGENT_WELCOME_CHAT || "").trim().toLowerCase())) return false;
   if (hired > 0 || onboardingPending) return false;
   if (!skills.some((skill) => skill.name === FIRST_SHIFT_SKILL)) return false;
   return !(await hasAnyChat().catch(() => true));
