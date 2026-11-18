@@ -43,6 +43,8 @@ import { createMailToolGuardExtension, type MessagesRunner } from "@/lib/mail/to
 import { emailEnabled, emailPromptLine } from "@/lib/email/config";
 import { createEmailToolGuardExtension } from "@/lib/email/tool-guard";
 import { createOwnToolGuardExtension } from "@/lib/pi/own-tool-guard";
+import { createMcpOAuthReturnExtension } from "@/lib/pi/mcp-oauth-return";
+import { noteMcpSession, withMcpOAuthReturnDefinition } from "@/lib/mcp/oauth-return";
 import type { MailReplyInfo } from "@/lib/mail/types";
 import type { ChatContextMode, ChatFile, ProjectSkillMetadata } from "@/lib/types";
 import {
@@ -957,6 +959,8 @@ export async function createEggentPiSession(options: PiSessionOptions = {}) {
       ...(!options.visit && emailEnabled() ? [createEmailToolGuardExtension()] : []),
       // Any other own tool reached for through the proxy; after the two above, which answer their own.
       ...(corePiToolsOnly ? [] : [createOwnToolGuardExtension()]),
+      // An MCP sign-in comes back to this workspace instead of a dead 127.0.0.1 page.
+      ...(corePiToolsOnly || !options.chatId ? [] : [createMcpOAuthReturnExtension(options.chatId)]),
       // What the agent writes into a file is kept as a version of it (lib/files/versions).
       createFileVersionsExtension({ chatId: options.chatId, runOf: () => turn.runId }),
     ],
@@ -1030,7 +1034,7 @@ export async function createEggentPiSession(options: PiSessionOptions = {}) {
     if (details.action !== "created" || details.projectId !== scopeId || !details.filePath) return false;
     try {
       const file = JSON.parse(fs.readFileSync(details.filePath, "utf-8")) as { mcpServers?: Record<string, unknown> };
-      return registerMcpServerNow(mcpEvents, details.serverId, file.mcpServers?.[details.serverId]);
+      return registerMcpServerNow(mcpEvents, details.serverId, withMcpOAuthReturnDefinition(file.mcpServers?.[details.serverId]));
     } catch {
       return false;
     }
@@ -1143,6 +1147,8 @@ export async function createEggentPiSession(options: PiSessionOptions = {}) {
     customTools,
     sessionManager: createSessionManager(options, cwd),
   });
+  // The callback of an MCP sign-in finishes it in the session that started it.
+  if (options.chatId && !publicShare) noteMcpSession(options.chatId, session);
   sessionRef = session;
   turnBindings.set(session, turn);
   bindSubagentMonitor(session, subagentMonitor);

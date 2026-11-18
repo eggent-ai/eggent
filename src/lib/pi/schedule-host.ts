@@ -1,3 +1,4 @@
+import { MCP_OAUTH_WAIT_MS } from "@/lib/mcp/oauth-return";
 import fs from "fs/promises";
 import path from "path";
 import { createHash } from "node:crypto";
@@ -927,7 +928,7 @@ export function retainPiMcpOAuthSession(options: {
     reason: "mcp-oauth",
     unsubscribe: () => {},
     interval,
-    expiresAt: Date.now() + (options.ttlMs ?? 6 * 60_000),
+    expiresAt: Date.now() + (options.ttlMs ?? MCP_OAUTH_WAIT_MS),
   });
 
   return true;

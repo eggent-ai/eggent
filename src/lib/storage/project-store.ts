@@ -1,3 +1,4 @@
+import { withMcpOAuthReturn } from "@/lib/mcp/oauth-return";
 import fs from "fs/promises";
 import path from "path";
 import type {
@@ -432,6 +433,10 @@ export async function ensureProjectMcpAdapterConfig(
   if (content === null) {
     content = JSON.stringify({ mcpServers: {} }, null, 2);
   }
+
+  // The scope's own file never leaves this machine, so the cloud's return
+  // address for a sign-in goes in here and nowhere else (lib/mcp/oauth-return).
+  content = withMcpOAuthReturn(content);
 
   await ensureDir(getProjectMcpDir(projectId));
   await fs.writeFile(sourcePath, content, "utf-8");
