@@ -80,7 +80,7 @@ await check("a remembered sign-in is spent once", () => {
 await check("the adapter's 'paste the address back' becomes 'they come back by themselves', and the chat is remembered", () => {
   env({ APP_BASE_URL: "https://ws.example.test" });
   const handlers: Record<string, (event: unknown) => unknown> = {};
-  createMcpOAuthReturnExtension("chat-9").factory({ on: (name: string, fn: (event: unknown) => unknown) => { handlers[name] = fn; } } as never);
+  (createMcpOAuthReturnExtension("chat-9") as unknown as { factory: (pi: unknown) => void }).factory({ on: (name: string, fn: (event: unknown) => unknown) => { handlers[name] = fn; } } as never);
   const url = `https://p.example.test/authorize?redirect_uri=${encodeURIComponent(OURS)}&state=st9`;
   const result = handlers.tool_result({ toolName: "mcp", isError: false, content: [{ type: "text", text: "paste the redirect URL" }], details: { mode: "auth-start", server: "sfs", authorizationUrl: url } }) as { content: Array<{ text: string }> };
   const text = result.content[0].text;
