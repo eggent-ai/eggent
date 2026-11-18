@@ -22,12 +22,12 @@ function check(name: string, fn: () => void): void {
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-const limits: WatchdogThresholds = { softMs: 90_000, startingMs: 3 * MIN, modelMs: 6 * MIN, toolMs: 20 * MIN, questionMs: 24 * HOUR };
+const limits: WatchdogThresholds = { softMs: 90_000, startingMs: 3 * MIN, modelMs: 6 * MIN, toolMs: 20 * MIN, questionMs: 24 * HOUR, responseMs: 10 * MIN };
 
 function make(extra: { waiting?: () => boolean; thresholds?: Partial<WatchdogThresholds> } = {}) {
   let time = 1_000_000;
   const soft: Array<{ phase: string; silentMs: number }> = [];
-  const stalls: Array<{ phase: string; silentMs: number; unanswered?: boolean }> = [];
+  const stalls: Array<{ phase: string; silentMs: number; unanswered?: boolean; runaway?: boolean }> = [];
   const watchdog = startTurnWatchdog({
     thresholds: { ...limits, ...extra.thresholds },
     isWaitingForHuman: extra.waiting,
@@ -250,7 +250,9 @@ check("an end with no start does not strand the turn in its tool phase, and a ne
 });
 
 check("the limits come from the environment, and the watchdog can be switched off", () => {
-  assert.deepEqual(watchdogThresholds({}), { softMs: 90_000, startingMs: 180_000, modelMs: 360_000, toolMs: 1_200_000, questionMs: 86_400_000 });
+  assert.deepEqual(watchdogThresholds({}), { softMs: 90_000, startingMs: 180_000, modelMs: 360_000, toolMs: 1_200_000, questionMs: 86_400_000, responseMs: 600_000 });
+  assert.equal(watchdogThresholds({ EGGENT_TURN_RESPONSE_SECONDS: "off" })?.responseMs, 0);
+  assert.equal(watchdogThresholds({ EGGENT_TURN_RESPONSE_SECONDS: "120" })?.responseMs, 120_000);
   assert.equal(watchdogThresholds({ EGGENT_TURN_QUESTION_WAIT_SECONDS: "3600" })?.questionMs, 3_600_000);
   assert.equal(watchdogThresholds({ EGGENT_TURN_QUESTION_WAIT_SECONDS: "0" })?.questionMs, 0);
   assert.equal(watchdogThresholds({ EGGENT_TURN_QUESTION_WAIT_SECONDS: "off" })?.questionMs, 0);
@@ -258,6 +260,72 @@ check("the limits come from the environment, and the watchdog can be switched of
   assert.equal(watchdogThresholds({ EGGENT_TURN_SILENCE_MODEL_SECONDS: "600" })?.modelMs, 600_000);
   assert.equal(watchdogThresholds({ EGGENT_TURN_SILENCE_MODEL_SECONDS: "soon" })?.modelMs, 360_000);
   assert.equal(watchdogThresholds({ EGGENT_TURN_WATCHDOG: "off" }), null);
+});
+
+console.log("\nTalking for ever\n");
+
+const assistant = { role: "assistant" };
+check("an answer that keeps streaming is stopped after ten minutes, however lively", () => {
+  const t = make();
+  noteSessionEvent(t.watchdog, { type: "agent_start" });
+  noteSessionEvent(t.watchdog, { type: "message_start", message: assistant });
+  for (let i = 0; i < 59; i += 1) {
+    t.advance(10_000);
+    noteSessionEvent(t.watchdog, { type: "message_update", message: assistant });
+  }
+  assert.equal(t.stalls.length, 0, "still under ten minutes");
+  t.advance(11_000);
+  assert.equal(t.stalls.length, 1);
+  assert.equal(t.stalls[0].runaway, true);
+  assert.ok(t.stalls[0].silentMs >= 10 * MIN);
+});
+
+check("many short answers in a long turn are not one long answer", () => {
+  const t = make();
+  noteSessionEvent(t.watchdog, { type: "agent_start" });
+  for (let i = 0; i < 30; i += 1) {
+    noteSessionEvent(t.watchdog, { type: "message_start", message: assistant });
+    t.advance(60_000);
+    noteSessionEvent(t.watchdog, { type: "message_end", message: assistant });
+    noteSessionEvent(t.watchdog, { type: "tool_execution_start", toolCallId: `c${i}` });
+    t.advance(5_000);
+    noteSessionEvent(t.watchdog, { type: "tool_execution_end", toolCallId: `c${i}` });
+  }
+  assert.equal(t.stalls.length, 0);
+});
+
+check("a person's message or a tool result does not start the answer clock", () => {
+  const t = make();
+  noteSessionEvent(t.watchdog, { type: "agent_start" });
+  noteSessionEvent(t.watchdog, { type: "message_start", message: { role: "user" } });
+  noteSessionEvent(t.watchdog, { type: "message_start", message: { role: "toolResult" } });
+  for (let i = 0; i < 70; i += 1) {
+    t.advance(10_000);
+    noteSessionEvent(t.watchdog, { type: "tool_execution_update", toolCallId: "x" });
+  }
+  assert.equal(t.stalls.length, 0);
+});
+
+check("the end of the turn ends an answer that never said it ended", () => {
+  const t = make();
+  noteSessionEvent(t.watchdog, { type: "message_start", message: assistant });
+  noteSessionEvent(t.watchdog, { type: "agent_end" });
+  noteSessionEvent(t.watchdog, { type: "tool_execution_start", toolCallId: "long" });
+  for (let i = 0; i < 15; i += 1) {
+    t.advance(60_000);
+    noteSessionEvent(t.watchdog, { type: "tool_execution_update", toolCallId: "long" });
+  }
+  assert.equal(t.stalls.length, 0);
+});
+
+check("with the limit off an answer may stream as long as it likes", () => {
+  const t = make({ thresholds: { responseMs: 0 } });
+  noteSessionEvent(t.watchdog, { type: "message_start", message: assistant });
+  for (let i = 0; i < 120; i += 1) {
+    t.advance(30_000);
+    noteSessionEvent(t.watchdog, { type: "message_update", message: assistant });
+  }
+  assert.equal(t.stalls.length, 0);
 });
 
 console.log(`\n${ran} checks, ${failed} failed`);

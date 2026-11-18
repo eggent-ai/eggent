@@ -844,6 +844,7 @@ async function stalledNotice(stalled: StalledTurn): Promise<string> {
       : t("external.run.stalledQuestion", { hours: Math.round(stalled.silentMs / 3_600_000) });
   }
   const minutes = Math.max(1, Math.round(stalled.silentMs / 60_000));
+  if (stalled.runaway) return t("external.run.runaway", { minutes });
   const key = stalled.phase === "starting" ? "external.run.stalledStart" : stalled.phase === "tool" ? "external.run.stalledTool" : "external.run.stalled";
   return t(key, { minutes });
 }
@@ -851,6 +852,10 @@ async function stalledNotice(stalled: StalledTurn): Promise<string> {
 function logStall(chatId: string, stalled: StalledTurn): void {
   if (stalled.unanswered) {
     console.warn(`[watchdog] chat ${chatId.slice(0, 8)} stopped: a question waited ${Math.round(stalled.silentMs / 60_000)} min with no answer`);
+    return;
+  }
+  if (stalled.runaway) {
+    console.warn(`[watchdog] chat ${chatId.slice(0, 8)} stopped: one model answer kept streaming for ${Math.round(stalled.silentMs / 1000)}s`);
     return;
   }
   console.warn(`[watchdog] chat ${chatId.slice(0, 8)} stalled in ${stalled.phase} after ${Math.round(stalled.silentMs / 1000)}s`);

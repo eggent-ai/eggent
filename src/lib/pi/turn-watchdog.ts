@@ -22,6 +22,13 @@
  * the turn for ever - and with it the workspace, which nothing restarts while a
  * turn runs. The question stays in the chat, so it can still be answered.
  *
+ * Talking for ever is the other way a turn never ends. A model can fall into a loop inside one
+ * answer - repeating itself, or filling a tool call's arguments without end - and stream until
+ * it hits its output ceiling. Every streamed piece is speech, so silence never comes; on
+ * 2026-11-18 one such answer streamed for 15 minutes while the workspace's CPU parsed it. So one
+ * answer is also given a length in time (`responseMs`): an answer still streaming after it is
+ * stopped, however lively it looks.
+ *
  * Pure apart from its own timer: the clock and the tick are injectable, so the
  * rules can be tested without waiting for them.
  */
@@ -45,6 +52,8 @@ export interface WatchdogThresholds {
   toolMs: number;
   /** How long a question may wait for the person before the turn is stopped; 0 waits for ever. */
   questionMs: number;
+  /** How long one model answer may keep streaming before the turn is stopped; 0 no limit. */
+  responseMs: number;
 }
 
 const DEFAULTS: WatchdogThresholds = {
@@ -53,6 +62,7 @@ const DEFAULTS: WatchdogThresholds = {
   modelMs: 6 * 60_000,
   toolMs: 20 * 60_000,
   questionMs: 24 * 3_600_000,
+  responseMs: 10 * 60_000,
 };
 
 function seconds(value: string | undefined, fallbackMs: number): number {
@@ -76,6 +86,7 @@ export function watchdogThresholds(env: Record<string, string | undefined> = pro
     modelMs: seconds(env.EGGENT_TURN_SILENCE_MODEL_SECONDS, DEFAULTS.modelMs),
     toolMs: seconds(env.EGGENT_TURN_SILENCE_TOOL_SECONDS, DEFAULTS.toolMs),
     questionMs: questionWait(env.EGGENT_TURN_QUESTION_WAIT_SECONDS, DEFAULTS.questionMs),
+    responseMs: questionWait(env.EGGENT_TURN_RESPONSE_SECONDS, DEFAULTS.responseMs),
   };
 }
 
@@ -90,6 +101,8 @@ export interface StalledTurn {
   silentMs: number;
   /** Stopped because a question went unanswered for `questionMs`, not for silence; `silentMs` is how long it waited. */
   unanswered?: boolean;
+  /** Stopped because one model answer kept streaming for `responseMs`; `silentMs` is how long it ran. */
+  runaway?: boolean;
 }
 
 export interface TurnWatchdog {
@@ -101,6 +114,10 @@ export interface TurnWatchdog {
   toolStarted(id?: string): void;
   /** A tool ended; only the last one running takes the turn back to waiting for the model. */
   toolEnded(id?: string): void;
+  /** A model answer began streaming. */
+  responseStarted(): void;
+  /** The model answer ended (finished, failed or was aborted). */
+  responseEnded(): void;
   /** Look now rather than at the next tick. For tests. */
   check(): void;
   /** Where the turn was given up on, once it was. */
@@ -138,6 +155,8 @@ export function startTurnWatchdog(options: {
    */
   let waitingSince: number | null = null;
   let stalled: StalledTurn | null = null;
+  /** When the model answer now streaming began; null between answers. */
+  let respondingSince: number | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
 
   const limitFor = (current: TurnPhase) =>
@@ -145,6 +164,15 @@ export function startTurnWatchdog(options: {
 
   const check = () => {
     if (stalled) return;
+    if (respondingSince !== null && options.thresholds.responseMs > 0) {
+      const ran = now() - respondingSince;
+      if (ran >= options.thresholds.responseMs) {
+        stalled = { phase: "model", silentMs: ran, runaway: true };
+        stop();
+        options.onStall(stalled);
+        return;
+      }
+    }
     const silentMs = now() - lastSpoke;
     if (options.isWaitingForHuman?.()) {
       // The question was the last thing the turn did, so its wait starts there, not at the
@@ -218,6 +246,14 @@ export function startTurnWatchdog(options: {
       if (running.size + unnamed === 0) phase = "model";
       spoke();
     },
+    responseStarted() {
+      respondingSince = now();
+      spoke();
+    },
+    responseEnded() {
+      respondingSince = null;
+      spoke();
+    },
     check,
     get stalled() {
       return stalled;
@@ -230,8 +266,20 @@ export function startTurnWatchdog(options: {
  * Feed a session event to the watchdog: which phase it moves the turn into, and
  * that the session spoke at all.
  */
-export function noteSessionEvent(watchdog: TurnWatchdog, record: { type?: unknown; toolCallId?: unknown }): void {
+export function noteSessionEvent(watchdog: TurnWatchdog, record: { type?: unknown; toolCallId?: unknown; message?: unknown }): void {
+  const role = record.message && typeof record.message === "object" ? (record.message as { role?: unknown }).role : undefined;
   switch (record.type) {
+    case "message_start":
+      if (role === "assistant") watchdog.responseStarted();
+      else watchdog.touch();
+      return;
+    case "message_end":
+      if (role === "assistant") watchdog.responseEnded();
+      else watchdog.touch();
+      return;
+    case "agent_end":
+      watchdog.responseEnded();
+      return;
     case "tool_execution_start":
       watchdog.toolStarted(typeof record.toolCallId === "string" ? record.toolCallId : undefined);
       return;

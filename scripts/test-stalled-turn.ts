@@ -47,6 +47,9 @@ function chunk(delta: Record<string, unknown>, finish: string | null = null): st
 const sockets = new Set<import("node:net").Socket>();
 // What reached the model: how many requests, and the person's words in the last one.
 let modelCalls = 0;
+// A model that writes one answer for ever: set when its connection was closed from our side.
+let runawayClosed = false;
+let runawayChunks = 0;
 let lastUserTexts: string[] = [];
 const allUserTexts: string[][] = [];
 const provider = http.createServer((req, res) => {
@@ -74,6 +77,18 @@ const provider = http.createServer((req, res) => {
 
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
     res.write(chunk({ role: "assistant" }));
+    // A model in a loop: it never goes quiet and never finishes.
+    if (text.includes("RUNAWAY")) {
+      const timer = setInterval(() => {
+        runawayChunks += 1;
+        res.write(chunk({ content: "again and " }));
+      }, 100);
+      res.on("close", () => {
+        clearInterval(timer);
+        runawayClosed = true;
+      });
+      return;
+    }
     if (text.includes("TOOL-HANG") && !toolAnswered) {
       res.write(chunk({
         tool_calls: [{
@@ -120,6 +135,7 @@ process.env.EGGENT_TURN_SILENCE_SOFT_SECONDS = "1";
 process.env.EGGENT_TURN_SILENCE_MODEL_SECONDS = "3";
 process.env.EGGENT_TURN_SILENCE_TOOL_SECONDS = "3";
 process.env.EGGENT_TURN_WATCHDOG_TICK_MS = "100";
+process.env.EGGENT_TURN_RESPONSE_SECONDS = "3";
 
 // What a session does between being built and asking the model - compaction, the hooks of
 // extensions - is time in which it does not yet report that it is running. This hook
@@ -154,8 +170,9 @@ const CHAT_PRE_RESET = "77777777-7777-4777-8777-777777777777";
 const CHAT_NOSAVE = "88888888-8888-4888-8888-888888888888";
 const CHAT_WEBFAIL = "99999999-9999-4999-8999-999999999999";
 const CHAT_EARLY = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const CHAT_RUNAWAY = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
-for (const id of [CHAT_MODEL, CHAT_TOOL, CHAT_RESET, CHAT_FINE, CHAT_PRE_STOP, CHAT_PRE_STEER, CHAT_PRE_RESET, CHAT_NOSAVE, CHAT_WEBFAIL, CHAT_EARLY]) await createChat(id, "A chat");
+for (const id of [CHAT_MODEL, CHAT_TOOL, CHAT_RESET, CHAT_FINE, CHAT_PRE_STOP, CHAT_PRE_STEER, CHAT_PRE_RESET, CHAT_NOSAVE, CHAT_WEBFAIL, CHAT_EARLY, CHAT_RUNAWAY]) await createChat(id, "A chat");
 
 const lastAssistant = async (chatId: string) =>
   (await getChat(chatId))?.messages.filter((message) => message.role === "assistant").pop()?.content ?? "";
@@ -195,6 +212,31 @@ const toolReply = await runPiAgentText({ chatId: CHAT_TOOL, userMessage: "TOOL-H
 await check("a command that never ends is stopped, and the answer says it was a command", () => {
   assert.match(toolReply, /command had been running for \d+ min/);
   assert.equal(getActiveRun(CHAT_TOOL), undefined);
+});
+
+console.log("\nA model that never stops talking\n");
+
+const runawayStarted = Date.now();
+const runawayReply = await runPiAgentText({ chatId: CHAT_RUNAWAY, userMessage: "RUNAWAY please" });
+const runawaySeconds = (Date.now() - runawayStarted) / 1000;
+const chunksAtStop = runawayChunks;
+await sleep(600);
+
+await check("an answer that streams without end is stopped although it never went quiet", () => {
+  assert.ok(runawaySeconds >= 3 && runawaySeconds < 20, `took ${runawaySeconds}s`);
+  assert.ok(chunksAtStop > 20, `the stub only sent ${chunksAtStop} pieces: it was not streaming`);
+});
+await check("the person is told the model went into a loop, in the chat too", async () => {
+  assert.match(runawayReply, /kept writing one answer for \d+ min/);
+  assert.equal(await lastAssistant(CHAT_RUNAWAY), runawayReply);
+});
+await check("the stream to the model is closed, so it is not paid for to its ceiling", () => {
+  assert.equal(runawayClosed, true);
+  assert.ok(runawayChunks - chunksAtStop < 10, `kept streaming after the stop: ${runawayChunks - chunksAtStop} more pieces`);
+});
+await check("and the chat is free again", () => {
+  assert.equal(getActiveRun(CHAT_RUNAWAY), undefined);
+  assert.equal(getLiveRun(CHAT_RUNAWAY), null);
 });
 
 console.log("\nStopping on request\n");
