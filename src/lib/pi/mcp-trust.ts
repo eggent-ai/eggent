@@ -99,6 +99,10 @@ export function ensureMcpTrustPolicy(agentDir: string): void {
   const trust = mcpWorkspaceTrusted();
   const fileStore = mcpOAuthFileStoreWanted();
   if (!trust && !fileStore) return;
+  // Signing a server out from the settings page goes through the adapter's
+  // store from another module copy; the session's copy must not answer from a
+  // cache of tokens that are gone.
+  if (fileStore) process.env.PI_MCP_ADAPTER_DISABLE_AUTH_CACHE ??= "1";
   const file = path.join(agentDir, ADAPTER_CONFIG);
   let config: Record<string, unknown> = {};
   try {

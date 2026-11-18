@@ -1,3 +1,4 @@
+import { mcpSignOut } from "@/lib/mcp/sign-in";
 import { localisedExamples, SCHEDULE_MANAGEMENT_EXAMPLES, USAGE_QUESTION_EXAMPLES } from "@/i18n/vocabulary";
 import { Type } from "typebox";
 import { defineTool, type AgentSession, type ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -1012,6 +1013,20 @@ export async function createEggentPiTools(options: {
           ),
           { projectId, mcpLiveNow: liveNow }
         );
+      },
+    }),
+    defineTool({
+      name: "sign_out_mcp_server",
+      label: "Sign Out Of An MCP Server",
+      description: "Forget the saved OAuth sign-in of an MCP server, so the next use asks the person to sign in again (for example to connect another account). The sign-in is kept per server name and shared by every project that names a server so. The server stays configured; delete_mcp_server removes it. Use this instead of touching the adapter's files.",
+      parameters: Type.Object({
+        server_id: Type.String({ description: "MCP server id, as in .mcp.json." }),
+      }),
+      execute: async (_toolCallId, params) => {
+        const ok = await mcpSignOut(params.server_id.trim());
+        return textResult(JSON.stringify(ok
+          ? { success: true, server: params.server_id, note: "Signed out. Its next use starts a new sign-in (mcp auth-start)." }
+          : { success: false, server: params.server_id, error: "Could not sign out." }, null, 2));
       },
     }),
     defineTool({

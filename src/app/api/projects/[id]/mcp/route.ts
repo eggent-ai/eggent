@@ -1,6 +1,9 @@
 import fs from "fs/promises";
 import { NextRequest, NextResponse } from "next/server";
+import { checkTerminalRequest, guardStatus } from "@/lib/terminal/guard";
+import { mcpSignedIn, mcpSignOut, scopesUsingMcpServer } from "@/lib/mcp/sign-in";
 import {
+  deleteProjectMcpServer,
   getProject,
   getProjectMcpServersPath,
   isOrchestratorScope,
@@ -34,10 +37,15 @@ export async function GET(
       fs.readFile(filePath, "utf-8"),
       loadProjectMcpServers(id),
     ]);
-    return NextResponse.json({
-      content,
-      servers: normalized?.servers ?? [],
-    });
+    const servers = normalized?.servers ?? [];
+    // Whether each HTTP server is signed in: the page offers "Sign out" only where it is.
+    const signedIn: Record<string, boolean | null> = {};
+    await Promise.all(
+      servers.filter((server) => server.transport === "http").map(async (server) => {
+        signedIn[server.id] = await mcpSignedIn(server.id);
+      })
+    );
+    return NextResponse.json({ content, servers, signedIn });
   } catch (error) {
     if (isNotFoundError(error)) {
       return NextResponse.json({ content: null, servers: [] });
@@ -85,4 +93,48 @@ export async function PUT(
     content: result.content,
     servers: result.servers,
   });
+}
+
+/**
+ * POST /api/projects/<scope>/mcp  { action: "sign-out" | "remove", server }
+ *
+ * "sign-out" forgets the server's sign-in (shared by every project that names a
+ * server so); "remove" takes it out of this scope's .mcp.json and, when no other
+ * scope uses that name, signs it out too.
+ */
+export async function POST(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const failure = await checkTerminalRequest(req, { write: true });
+  if (failure) return NextResponse.json({ error: failure }, { status: guardStatus(failure) });
+  const { id } = await params;
+  if (!(await scopeExists(id))) {
+    return NextResponse.json({ error: "Project not found" }, { status: 404 });
+  }
+  let body: { action?: unknown; server?: unknown };
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
+  const server = typeof body.server === "string" ? body.server.trim() : "";
+  if (!server) return NextResponse.json({ error: "server is required" }, { status: 400 });
+
+  if (body.action === "sign-out") {
+    const ok = await mcpSignOut(server);
+    return ok
+      ? NextResponse.json({ ok: true, signedOut: true })
+      : NextResponse.json({ error: "Could not sign out" }, { status: 500 });
+  }
+
+  if (body.action === "remove") {
+    const result = await deleteProjectMcpServer(id, server);
+    if (!result.success) return NextResponse.json({ error: result.error }, { status: 400 });
+    const sharedWith = await scopesUsingMcpServer(server, id);
+    const signedOut = sharedWith.length === 0 ? await mcpSignOut(server) : false;
+    return NextResponse.json({ ok: true, removed: true, signedOut, sharedWith });
+  }
+
+  return NextResponse.json({ error: "Unknown action" }, { status: 400 });
 }

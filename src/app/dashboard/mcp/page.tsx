@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Globe, Loader2, Terminal, Wrench } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Globe, Loader2, LogOut, Terminal, Trash2, Wrench } from "lucide-react";
 import { SettingsScopeSelect, useSettingsScope } from "@/components/settings-scope";
 import { SettingsPageHeader, SettingsShell } from "@/components/settings-shell";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -93,6 +93,11 @@ export default function McpPage() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [statusTone, setStatusTone] = useState<"success" | "error" | null>(null);
   const [search, setSearch] = useState("");
+  // Signed in to each HTTP server's own account: true, false, or not known.
+  const [signedIn, setSignedIn] = useState<Record<string, boolean | null>>({});
+  const [busyServer, setBusyServer] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+  const loadedScopeRef = useRef<string | null>(null);
 
   useEffect(() => {
     // Only the scope still selected may fill the page, however the answers
@@ -109,8 +114,12 @@ export default function McpPage() {
 
     async function load() {
       setLoading(true);
-      setStatusMessage(null);
-      setStatusTone(null);
+      // A reload after Sign out or Remove keeps the line that says what happened.
+      if (loadedScopeRef.current !== scopeId) {
+        setStatusMessage(null);
+        setStatusTone(null);
+      }
+      loadedScopeRef.current = scopeId;
       try {
         const res = await fetch(`/api/projects/${encodeURIComponent(scopeId)}/mcp`);
         const payload = await res.json().catch(() => null);
@@ -123,6 +132,7 @@ export default function McpPage() {
         setRawContent(content);
         setDraftContent(content ?? EMPTY_MCP_JSON);
         setServers(normalizeServers(payload?.servers));
+        setSignedIn(payload?.signedIn && typeof payload.signedIn === "object" ? payload.signedIn : {});
       } catch {
         if (current) showNothing(t("mcp.errors.load"));
       } finally {
@@ -135,7 +145,41 @@ export default function McpPage() {
       current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeId]);
+  }, [scopeId, reloadTick]);
+
+  async function act(server: string, action: "sign-out" | "remove") {
+    const question = action === "sign-out"
+      ? t("mcp.signOut.confirm", { server })
+      : t("mcp.remove.confirm", { server });
+    if (!window.confirm(question)) return;
+    setBusyServer(server);
+    setStatusMessage(null);
+    setStatusTone(null);
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(scopeId)}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, server }),
+      });
+      const payload = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(typeof payload?.error === "string" ? payload.error : t("mcp.errors.action"));
+      const sharedWith = Array.isArray(payload?.sharedWith) ? payload.sharedWith.length : 0;
+      setStatusMessage(
+        action === "sign-out"
+          ? t("mcp.signOut.done", { server })
+          : sharedWith > 0
+            ? t("mcp.remove.doneShared", { server })
+            : t("mcp.remove.done", { server })
+      );
+      setStatusTone("success");
+      setReloadTick((tick) => tick + 1);
+    } catch (error) {
+      setStatusMessage(error instanceof Error ? error.message : t("mcp.errors.action"));
+      setStatusTone("error");
+    } finally {
+      setBusyServer(null);
+    }
+  }
 
   async function handleSaveRawContent() {
     try {
@@ -242,7 +286,12 @@ export default function McpPage() {
                     )}
                     <p className="truncate font-medium">{server.id}</p>
                   </div>
-                  <Badge variant="outline" className="shrink-0">{server.transport}</Badge>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {signedIn[server.id] === true ? (
+                      <Badge variant="secondary">{t("mcp.signedIn")}</Badge>
+                    ) : null}
+                    <Badge variant="outline">{server.transport}</Badge>
+                  </div>
                 </div>
 
                 {server.transport === "stdio" ? (
@@ -288,6 +337,31 @@ export default function McpPage() {
                     ) : null}
                   </div>
                 )}
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {signedIn[server.id] === true ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="gap-1.5"
+                      disabled={busyServer !== null}
+                      onClick={() => act(server.id, "sign-out")}
+                    >
+                      {busyServer === server.id ? <Loader2 className="size-3.5 animate-spin" /> : <LogOut className="size-3.5" />}
+                      {t("mcp.signOut.button")}
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5 text-destructive hover:text-destructive"
+                    disabled={busyServer !== null}
+                    onClick={() => act(server.id, "remove")}
+                  >
+                    <Trash2 className="size-3.5" />
+                    {t("mcp.remove.button")}
+                  </Button>
+                </div>
               </div>
             ))}
           </div>
