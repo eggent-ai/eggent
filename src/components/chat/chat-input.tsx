@@ -1,7 +1,9 @@
 "use client";
 
 import { useRef, useCallback, useState, useEffect, useMemo } from "react";
-import { CornerDownLeft, Square, Plus, X, FileIcon, FileText, ImageIcon, Sparkles, Check, Gauge, SquareTerminal, FolderOpen } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
+import { useChatUploads } from "@/store/chat-uploads";
+import { CornerDownLeft, Square, Plus, X, RotateCcw, FileIcon, FileText, ImageIcon, Sparkles, Check, Gauge, SquareTerminal, FolderOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -262,7 +264,13 @@ export function ChatInput({
   const slashCommandItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const latestInputRef = useRef(input);
   const [isDragging, setIsDragging] = useState(false);
-  const [uploadingFiles, setUploadingFiles] = useState<string[]>([]);
+  // Files still on their way here. They live in a store of their own, so
+  // opening another chat neither stops them nor shows them under the wrong one.
+  const uploadsHere = useChatUploads(useShallow((state) => (chatId ? state.uploads.filter((u) => u.chatId === chatId) : [])));
+  const startUpload = useChatUploads((state) => state.start);
+  const cancelUpload = useChatUploads((state) => state.cancel);
+  const retryUpload = useChatUploads((state) => state.retry);
+  const dismissUpload = useChatUploads((state) => state.dismiss);
   const [uploadedFiles, setUploadedFiles] = useState<ChatFile[]>([]);
   // Files attached while a question card is open: they are the answer, or part of it,
   // so a card can be sent with nothing typed once one has arrived.
@@ -503,7 +511,7 @@ export function ChatInput({
   const shellMode = !isGuest && !pendingInteraction && parseShellInput(input)?.kind === "command";
   // A message sent while a file is still on its way goes without it: the agent
   // answered the words and never saw the picture they were about.
-  const waitingForUpload = uploadingFiles.length > 0 && !shellMode;
+  const waitingForUpload = uploadsHere.some((u) => u.status === "uploading") && !shellMode;
   // While a turn works a message is added to it, and a file alone has to be one
   // sent during the turn: every earlier file of the chat the turn knows already.
   // A guest cannot say something to a turn at work: their next message waits for the answer.
@@ -638,37 +646,23 @@ export function ChatInput({
         return;
       }
 
-      setUploadingFiles((prev) => [...prev, file.name]);
-
-      try {
-        const formData = new FormData();
-        formData.append("chatId", chatId);
-        formData.append("file", file);
-
-        const response = await fetch("/api/chat/files", {
-          method: "POST",
-          body: formData,
-        });
-
-        if (!response.ok) {
-          throw new Error("Upload failed");
-        }
-
-        const data = await response.json();
-        const uploadedFile = data.file as ChatFile;
-
-        setUploadedFiles((prev) => mergeUniqueChatFiles(prev, [uploadedFile]));
-        if (pendingInteractionRef.current) setCardFileNames((prev) => [...prev, uploadedFile.name]);
-        else if (isLoadingRef.current) setTurnFileNames((prev) => (prev.includes(uploadedFile.name) ? prev : [...prev, uploadedFile.name]));
-        onFilesUploaded?.([uploadedFile]);
-      } catch (error) {
-        console.error("Failed to upload file:", error);
-      } finally {
-        setUploadingFiles((prev) => prev.filter((name) => name !== file.name));
-      }
+      await startUpload(chatId, file);
     },
-    [chatId, onFilesUploaded, t]
+    [chatId, startUpload, t]
   );
+
+  // A finished upload is taken by its own chat whenever that chat is on screen.
+  useEffect(() => {
+    for (const upload of uploadsHere) {
+      if (upload.status !== "done" || !upload.file) continue;
+      const uploadedFile = upload.file;
+      dismissUpload(upload.id);
+      setUploadedFiles((prev) => mergeUniqueChatFiles(prev, [uploadedFile]));
+      if (pendingInteractionRef.current) setCardFileNames((prev) => [...prev, uploadedFile.name]);
+      else if (isLoadingRef.current) setTurnFileNames((prev) => (prev.includes(uploadedFile.name) ? prev : [...prev, uploadedFile.name]));
+      onFilesUploaded?.([uploadedFile]);
+    }
+  }, [uploadsHere, dismissUpload, onFilesUploaded]);
 
   const handleFileSelect = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -821,7 +815,7 @@ export function ChatInput({
     >
       <div className="mx-auto max-w-3xl">
         {/* Uploaded files preview */}
-        {(uploadedFiles.length > 0 || uploadingFiles.length > 0) && (
+        {(uploadedFiles.length > 0 || uploadsHere.length > 0) && (
           <div className="mb-2 flex flex-wrap gap-2">
             {uploadedFiles.map((file) => (
               <div
@@ -843,15 +837,55 @@ export function ChatInput({
                 </button>
               </div>
             ))}
-            {uploadingFiles.map((name) => (
-              <div
-                key={name}
-                className="flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs opacity-50"
-              >
-                <FileIcon className="size-3 animate-pulse" />
-                <span className="max-w-[100px] truncate">{name}</span>
-              </div>
-            ))}
+            {uploadsHere.filter((upload) => upload.status !== "done").map((upload) => {
+              const percent = upload.size > 0 ? Math.round((upload.loaded / upload.size) * 100) : 0;
+              const failed = upload.status === "failed";
+              return (
+                <div
+                  key={upload.id}
+                  data-upload-status={upload.status}
+                  title={failed ? upload.error || t("chat.upload.failed") : `${formatUploadSize(upload.loaded)} / ${formatUploadSize(upload.size)}`}
+                  className={`relative flex items-center gap-1 overflow-hidden rounded-md px-2 py-1 text-xs ${failed ? "border border-destructive bg-muted" : "bg-muted"}`}
+                >
+                  <FileIcon className={`size-3 ${failed ? "text-destructive" : ""}`} />
+                  <span className="max-w-[100px] truncate">{upload.name}</span>
+                  <span className={`tabular-nums ${failed ? "text-destructive" : "text-muted-foreground"}`}>
+                    {failed ? t("chat.upload.failed") : `${percent}%`}
+                  </span>
+                  {failed && (
+                    <button
+                      type="button"
+                      onClick={() => retryUpload(upload.id)}
+                      className="hover:text-foreground"
+                      aria-label={t("chat.upload.retry")}
+                      title={t("chat.upload.retry")}
+                    >
+                      <RotateCcw className="size-3" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => (failed ? dismissUpload(upload.id) : cancelUpload(upload.id))}
+                    className="hover:text-destructive"
+                    aria-label={t(failed ? "chat.upload.dismiss" : "chat.upload.cancel")}
+                    title={t(failed ? "chat.upload.dismiss" : "chat.upload.cancel")}
+                  >
+                    <X className="size-3" />
+                  </button>
+                  {!failed && (
+                    <span
+                      role="progressbar"
+                      aria-label={upload.name}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={percent}
+                      className="absolute inset-x-0 bottom-0 h-0.5 bg-primary transition-[width] duration-200 ease-out"
+                      style={{ width: `${percent}%` }}
+                    />
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
 
