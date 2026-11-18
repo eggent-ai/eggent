@@ -24,7 +24,7 @@ import { DEFER_INTERACTION_ANSWER, type PiPendingInteraction } from "@/lib/pi/in
 import { resolveTelegramDestination } from "@/lib/telegram/outbound";
 import { afterTelegramDelivery } from "@/lib/telegram/conversation";
 import { createTelegramTools } from "@/lib/telegram/tools";
-import { createChat, getAllChats, getChat } from "@/lib/storage/chat-store";
+import { createChat, getAllChats, getChat, saveChat } from "@/lib/storage/chat-store";
 import { getActiveRun } from "@/lib/pi/active-runs";
 import { forgetHistory } from "@/lib/files/versions/capture";
 import { getChatFiles } from "@/lib/storage/chat-files-store";
@@ -246,6 +246,28 @@ async function writeGeneratedImages(options: { cwd?: string }, payload: unknown)
  * answer. Told by upload time rather than by what the page says it sent: the
  * files are on disk, wherever they came from (button, drop or paste).
  */
+/**
+ * The conversation goes where the agent took it. The stored chat is what the
+ * address reads its project from (and the sidebar files it under), so a switch
+ * that only reached the screen was undone by the next load of the page: the
+ * agent said "moved us to the project" and the chat came back in the
+ * orchestrator. Not for a visit's chat, a board card's (the card names its own
+ * project) or a scheduled run.
+ */
+async function moveChatToProject(chatId: string | undefined, projectId: string | undefined, visit: boolean): Promise<void> {
+  if (!chatId || visit || isScheduledRunSessionId(chatId)) return;
+  try {
+    const chat = await getChat(chatId);
+    if (!chat || chat.boardCard || chat.visit) return;
+    if ((chat.projectId ?? undefined) === projectId) return;
+    chat.projectId = projectId;
+    chat.updatedAt = new Date().toISOString();
+    await saveChat(chat);
+  } catch (error) {
+    console.warn(`switch_project: chat ${chatId} stays where it was:`, error);
+  }
+}
+
 async function filesAttachedSince(chatId: string | undefined, sinceMs: number) {
   if (!chatId) return [];
   try {
@@ -900,6 +922,7 @@ export async function createEggentPiTools(options: {
         if (target !== "none" && !(await getProject(target).catch(() => null))) {
           return textResult(JSON.stringify({ success: false, error: `No project "${target}". Take the id from list_projects.` }, null, 2));
         }
+        await moveChatToProject(options.chatId, target === "none" ? undefined : target, Boolean(options.visit));
         return textResult(
           JSON.stringify(
             {

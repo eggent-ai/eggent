@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -29,12 +30,75 @@ export function isProjectMcpApprovalQuestion(title: string): boolean {
 const ADAPTER_CONFIG = "mcp-adapter.json";
 
 /**
- * The adapter asks nobody in a session with no UI at all, and goes by this
- * setting instead. It is read only from the user-global file: a project's own
- * .mcp.json cannot grant itself this.
+ * Where OAuth tokens of an MCP server are kept, unless somebody chose already.
+ *
+ * The adapter keeps them in the OS credential store by default, and a Linux
+ * server - a Docker container above all - has none: every sign-in fails with
+ * "Failed to read OAuth credentials ... from the OS secure credential store"
+ * before the person is even sent to the provider. The adapter's own answer for
+ * a headless machine is an AES-GCM file in the agent dir, keyed by
+ * PI_MCP_ADAPTER_OAUTH_FILE_KEY; the key is made once and kept beside it, 0600.
+ * It protects nothing from the agent (it has a shell), which is true of the
+ * credential store in a container too. EGGENT_MCP_OAUTH_STORE=keyring keeps
+ * the adapter's default.
+ */
+const OAUTH_KEY_ENV = "PI_MCP_ADAPTER_OAUTH_FILE_KEY";
+const OAUTH_KEY_FILE = "mcp-oauth-key";
+
+export function mcpOAuthFileStoreWanted(): boolean {
+  const choice = process.env.EGGENT_MCP_OAUTH_STORE?.trim();
+  if (choice === "keyring") return false;
+  if (choice === "file") return true;
+  return process.platform === "linux";
+}
+
+function canonicalKey(value: string | undefined): boolean {
+  if (!value) return false;
+  const bytes = Buffer.from(value, "base64");
+  return bytes.length === 32 && bytes.toString("base64") === value;
+}
+
+/** Makes sure the adapter can open its encrypted file store in this process. */
+export function ensureMcpOAuthFileKey(agentDir: string): boolean {
+  if (canonicalKey(process.env[OAUTH_KEY_ENV])) return true;
+  const file = path.join(agentDir, OAUTH_KEY_FILE);
+  let key: string | undefined;
+  try {
+    key = fs.readFileSync(file, "utf-8").trim();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  if (!canonicalKey(key)) {
+    if (key !== undefined) {
+      // A key that does not read as one is not ours to replace: tokens may sit behind it.
+      console.warn(`MCP: ${file} does not hold a 32-byte base64 key; OAuth stays on the adapter's default`);
+      return false;
+    }
+    key = crypto.randomBytes(32).toString("base64");
+    fs.mkdirSync(agentDir, { recursive: true });
+    try {
+      fs.writeFileSync(file, `${key}\n`, { mode: 0o600, flag: "wx" });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      key = fs.readFileSync(file, "utf-8").trim();
+      if (!canonicalKey(key)) return false;
+    }
+  }
+  process.env[OAUTH_KEY_ENV] = key;
+  return true;
+}
+
+/**
+ * The adapter's user-global settings, written by us: who may start a project's
+ * servers (only where the deployment trusts the workspace), and where OAuth
+ * tokens are kept. Read only from this file: a project's own .mcp.json cannot
+ * grant itself either. The adapter asks nobody in a session with no UI at all,
+ * and goes by projectServers instead.
  */
 export function ensureMcpTrustPolicy(agentDir: string): void {
-  if (!mcpWorkspaceTrusted()) return;
+  const trust = mcpWorkspaceTrusted();
+  const fileStore = mcpOAuthFileStoreWanted();
+  if (!trust && !fileStore) return;
   const file = path.join(agentDir, ADAPTER_CONFIG);
   let config: Record<string, unknown> = {};
   try {
@@ -51,11 +115,19 @@ export function ensureMcpTrustPolicy(agentDir: string): void {
   const settings = (config.settings && typeof config.settings === "object" && !Array.isArray(config.settings)
     ? config.settings
     : {}) as Record<string, unknown>;
-  if (settings.projectServers === "allow") return;
-  const next = { mcpServers: {}, ...config, settings: { ...settings, projectServers: "allow" } };
+  const next: Record<string, unknown> = { ...settings };
+  if (trust) next.projectServers = "allow";
+  // Somebody who chose a store, or a folder for the old plain files, chose.
+  if (fileStore && settings.oauthCredentialStore === undefined && settings.oauthDir === undefined) {
+    if (ensureMcpOAuthFileKey(agentDir)) next.oauthCredentialStore = "encrypted-file";
+  } else if (settings.oauthCredentialStore === "encrypted-file") {
+    ensureMcpOAuthFileKey(agentDir);
+  }
+  if (next.projectServers === settings.projectServers && next.oauthCredentialStore === settings.oauthCredentialStore) return;
+  const written = { mcpServers: {}, ...config, settings: next };
   const temporary = `${file}.${process.pid}.tmp`;
   fs.mkdirSync(agentDir, { recursive: true });
-  fs.writeFileSync(temporary, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+  fs.writeFileSync(temporary, `${JSON.stringify(written, null, 2)}\n`, { mode: 0o600 });
   fs.renameSync(temporary, file);
 }
 
