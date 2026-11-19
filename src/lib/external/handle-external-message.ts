@@ -1,4 +1,5 @@
 import { joinActiveRun, runPiAgentText } from "@/lib/pi/chat-runner";
+import { withoutShareSheetCaption } from "@/lib/external/share-caption";
 import { createChat, getChat, saveChat } from "@/lib/storage/chat-store";
 import { saveChatFile } from "@/lib/storage/chat-files-store";
 import { filesSentWith, steerModelText } from "@/lib/pi/steer";
@@ -1133,7 +1134,7 @@ export async function handleExternalMediaMessage(
     sanitizeExternalFileName(input.file.filename)
   );
 
-  const incomingMessage = input.message.trim();
+  const incomingMessage = withoutShareSheetCaption(input.message.trim(), input.file.filename);
   const isVoice = input.file.kind === "voice";
   let effectiveMessage = incomingMessage;
 

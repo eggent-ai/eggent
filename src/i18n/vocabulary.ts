@@ -340,3 +340,10 @@ export function wordMatcher(words: readonly string[]): RegExp {
   const pattern = wordPattern(words);
   return pattern ? new RegExp(pattern, "i") : /(?!)/;
 }
+
+/**
+ * What a phone's share sheet writes as the caption when a file is shared into
+ * a messenger: the phrase, then the file's name. It names the menu item, not a
+ * request - read as words it sent agents off to set up file access.
+ */
+export const SHARE_SHEET_CAPTIONS: readonly string[] = [];
