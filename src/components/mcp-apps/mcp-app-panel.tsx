@@ -5,8 +5,6 @@
  * browser. Opened from a view's card; closing it puts the view back in its
  * card. Nothing is drawn while no view is open here.
  */
-import { X } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { SidePanelFrame } from "@/components/side-panel-frame";
 import { useI18n } from "@/i18n/provider";
 import { useMcpApps } from "@/store/mcp-apps";
@@ -34,18 +32,8 @@ export function McpAppPanel() {
         "xl:w-[min(44rem,46vw)]",
       ].join(" ")}
     >
-      <div className="relative flex h-full w-[min(100vw,40rem)] flex-col xl:w-[min(44rem,46vw)]">
+      <div className="flex h-full w-[min(100vw,40rem)] flex-col xl:w-[min(44rem,46vw)]">
         <McpAppSurface key={ref.viewId} app={ref} place="beside" />
-        <Button
-          variant="ghost"
-          size="icon"
-          className="absolute right-1 top-1 size-7 text-muted-foreground hover:text-foreground xl:hidden"
-          onClick={closeBeside}
-          aria-label={t("mcpApp.panel.close")}
-          title={t("mcpApp.panel.close")}
-        >
-          <X className="size-4" />
-        </Button>
       </div>
     </SidePanelFrame>
   );

@@ -271,10 +271,6 @@ export function hostStyleVariables(root: HTMLElement = document.documentElement)
     ["--color-background-tertiary", "--muted"],
     ["--color-background-inverse", "--foreground"],
     ["--color-background-ghost", "--accent"],
-    ["--color-background-info", "--info"],
-    ["--color-background-danger", "--destructive"],
-    ["--color-background-success", "--success"],
-    ["--color-background-warning", "--warning"],
     ["--color-background-disabled", "--muted"],
     ["--color-text-primary", "--foreground"],
     ["--color-text-secondary", "--muted-foreground"],
@@ -308,6 +304,13 @@ export function hostStyleVariables(root: HTMLElement = document.documentElement)
   for (const [standard, ours] of pairs) {
     const value = token(ours);
     if (value) variables[standard] = value;
+  }
+  // A state's background is a wash of its colour on the page, as text in that colour sits on it;
+  // the full colour behind text would hide the text.
+  const page = token("--background");
+  for (const [state, ours] of [["info", "--info"], ["danger", "--destructive"], ["success", "--success"], ["warning", "--warning"]] as const) {
+    const value = token(ours);
+    if (value && page) variables[`--color-background-${state}`] = `color-mix(in oklab, ${value} 14%, ${page})`;
   }
   const sans = token("--font-sans") || style.fontFamily;
   const mono = token("--font-mono");
