@@ -317,7 +317,8 @@ if (onlyCase) {
   });
   check("a session with no UI does not start it either, and nothing grants it", "untrusted-no-ui", (report) => {
     assert.equal(report.spawned, 0);
-    assert.equal(report.policy, undefined);
+    // The file may hold other settings of ours (views of MCP tools); none of them a grant.
+    assert.notEqual((report.policy as { settings?: { projectServers?: string } } | undefined)?.settings?.projectServers, "allow");
   });
   check("a server added in a turn waits for the next message, says so, and breaks nothing", "untrusted-added-in-turn", (report) => {
     assert.equal(report.spawned, 0);
