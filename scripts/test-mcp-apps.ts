@@ -251,7 +251,10 @@ await check("context from a view: the latest per view, as a note, cut to size", 
   assert.equal(await mcpAppContextNote("chat-none"), "");
 });
 
-const { createMcpAppsExtension } = await import("../src/lib/pi/mcp-apps-extension.ts");
+const { createMcpAppsExtension: makeExtension } = await import("../src/lib/pi/mcp-apps-extension.ts");
+type Handler = (event: Record<string, unknown>) => Promise<unknown>;
+const createMcpAppsExtension = (options: { chatId: string; scope: string }) =>
+  makeExtension(options) as unknown as { factory: (pi: { on: (name: string, fn: Handler) => void }) => void };
 const { handleViewRequest } = await import("../src/lib/mcp-apps/rpc.ts");
 const { closeAppConnections } = await import("../src/lib/mcp-apps/connection.ts");
 
@@ -262,12 +265,13 @@ if (!adapterPresent) {
   console.log("over a real MCP server, through the adapter's connection");
 
   await check("the extension keeps the view, says where it is and drops the localhost line", async () => {
-    let handler: ((event: Record<string, unknown>) => Promise<unknown>) | null = null;
+    const handlers: Record<string, Handler> = {};
     const ext = createMcpAppsExtension({ chatId: "chat-1", scope: "none" });
-    ext.factory({ on: (name: string, fn: typeof handler) => { if (name === "tool_result") handler = fn; } } as never);
+    ext.factory({ on: (name, fn) => { handlers[name] = fn; } });
+    const handler = handlers.tool_result;
     assert.ok(handler);
     const raw = { content: [{ type: "text", text: "1 item(s): first" }], structuredContent: { items: ["first"] } };
-    const out = await handler!({
+    const out = await handler({
       toolName: "mcp",
       toolCallId: "call-1",
       input: { tool: "board_show", args: { filter: "f" } },
@@ -294,11 +298,12 @@ if (!adapterPresent) {
   });
 
   await check("a tool with no view, or an error, is left as it was", async () => {
-    let handler: ((event: Record<string, unknown>) => Promise<unknown>) | null = null;
-    createMcpAppsExtension({ chatId: "chat-1", scope: "none" }).factory({ on: (_: string, fn: typeof handler) => { handler = fn; } } as never);
-    assert.equal(await handler!({ toolName: "read", toolCallId: "c", input: {}, isError: false, content: [], details: {} }), undefined);
-    assert.equal(await handler!({ toolName: "mcp", toolCallId: "c", input: {}, isError: true, content: [], details: { server: "board", tool: "board_show", uiViewer: "x" } }), undefined);
-    const secret = await handler!({ toolName: "mcp", toolCallId: "c", input: { tool: "board_secret" }, isError: false, content: [{ type: "text", text: "s" }], details: { server: "board", tool: "board_secret", uiViewer: "x" } }) as { details?: unknown };
+    const handlers: Record<string, Handler> = {};
+    createMcpAppsExtension({ chatId: "chat-1", scope: "none" }).factory({ on: (name, fn) => { handlers[name] = fn; } });
+    const handler = handlers.tool_result;
+    assert.equal(await handler({ toolName: "read", toolCallId: "c", input: {}, isError: false, content: [], details: {} }), undefined);
+    assert.equal(await handler({ toolName: "mcp", toolCallId: "c", input: {}, isError: true, content: [], details: { server: "board", tool: "board_show", uiViewer: "x" } }), undefined);
+    const secret = await handler({ toolName: "mcp", toolCallId: "c", input: { tool: "board_secret" }, isError: false, content: [{ type: "text", text: "s" }], details: { server: "board", tool: "board_secret", uiViewer: "x" } }) as { details?: unknown };
     assert.equal(capture.mcpAppRefOf(secret), null);
   });
 

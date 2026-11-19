@@ -222,7 +222,9 @@ export function McpAppFrame({
           </Button>
         </div>
       ) : null}
-      <div className="relative min-h-0 flex-1">
+      {/* Above the view, not over it: a short card has no room for a question laid on top. */}
+      {question ? <QuestionBlock question={question} server={view.server} /> : null}
+      <div className={`relative min-h-0 flex-1 ${question ? "pointer-events-none opacity-50" : ""}`} aria-hidden={question ? true : undefined}>
         <iframe
           key={frameKey}
           ref={frameRef}
@@ -243,18 +245,17 @@ export function McpAppFrame({
             <span role="status">{t("mcpApp.card.loading")}</span>
           </div>
         ) : null}
-        {question ? <QuestionOverlay question={question} server={view.server} /> : null}
       </div>
     </div>
   );
 }
 
-function QuestionOverlay({ question, server }: { question: Question; server: string }) {
+function QuestionBlock({ question, server }: { question: Question; server: string }) {
   const { t } = useI18n();
   const args = question.kind === "tool" ? JSON.stringify(question.args, null, 2) : "";
   return (
-    <div className="absolute inset-0 z-10 flex items-start justify-center overflow-auto bg-background/85 p-3 backdrop-blur-[2px]">
-      <div role="alertdialog" aria-modal="true" aria-labelledby="mcp-app-question" className="w-full max-w-md rounded-xl border bg-card p-4 text-sm shadow-sm">
+    <div className="border-b bg-muted/40 px-3 py-3">
+      <div role="alertdialog" aria-labelledby="mcp-app-question" className="text-sm">
         {question.kind === "tool" ? (
           <>
             <p id="mcp-app-question" className="font-medium">{t("mcpApp.confirm.title", { server, tool: question.tool })}</p>

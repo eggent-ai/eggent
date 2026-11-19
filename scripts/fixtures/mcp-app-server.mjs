@@ -79,7 +79,9 @@ async function start() {
   window.__fixture.init = init;
   document.getElementById("status").textContent = "initialized " + (init.hostContext && init.hostContext.theme);
   notify("ui/notifications/initialized", {});
-  notify("ui/notifications/size-changed", { width: document.body.scrollWidth, height: document.body.scrollHeight });
+  const report = () => notify("ui/notifications/size-changed", { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight });
+  new ResizeObserver(report).observe(document.body);
+  report();
 }
 const act = (name, fn) => document.getElementById(name).onclick = () => fn().then((r) => { log(name + " ok " + JSON.stringify(r).slice(0, 200)); return r; }, (e) => log(name + " error " + JSON.stringify(e)));
 act("refresh", async () => { const r = await request("tools/call", { name: "${prefix}_refresh", arguments: {} }); render(r); return r; });

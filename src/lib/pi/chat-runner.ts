@@ -28,6 +28,7 @@ import { collectProducedFiles, mergeProducedGroups, type ProducedGroup } from "@
 import { SubagentProgressTracker } from "@/lib/pi/subagent-progress";
 import { mcpAppRefOf } from "@/lib/mcp-apps/capture";
 import { mcpAppContextNote } from "@/lib/mcp-apps/context-note";
+import { chatPath } from "@/lib/dashboard-routes";
 import type { McpAppRef } from "@/lib/mcp-apps/types";
 import type { AgentProgressEvent, PiChatRunOptions, PiRuntimeStats, PiToolRecord, SubagentSnapshot } from "@/lib/pi/types";
 import { getChat, saveChat } from "@/lib/storage/chat-store";
@@ -446,6 +447,21 @@ function attachSubagentSnapshots(
     part.subagent = snapshot;
   }
   return parts;
+}
+
+/**
+ * For a surface that cannot draw a view (Telegram, the external API): which
+ * servers showed one in this turn, and where the chat that can is.
+ */
+async function interactiveViewLine(chatId: string, tools: Iterable<PiToolRecord>): Promise<string | null> {
+  const servers = [...new Set([...tools].map((tool) => mcpAppRefOf(tool.output)?.server).filter((server): server is string => Boolean(server)))];
+  if (!servers.length) return null;
+  const t = await getServerTranslator();
+  const base = process.env.APP_BASE_URL?.trim().replace(/\/+$/, "");
+  const names = servers.join(", ");
+  return base
+    ? t("mcpApp.surface.openInChat", { servers: names, url: `${base}${chatPath(chatId)}` })
+    : t("mcpApp.surface.openInWeb", { servers: names });
 }
 
 function mcpAppDataPart(ref: McpAppRef) {
@@ -1537,6 +1553,9 @@ async function runPiAgentTextTurn(options: PiAgentTextOptions, scope: TurnSetupS
       // The question waits on the card; the chat says what was asked instead of an empty bubble.
       const cardQuestion = !((lastCall as LastCall | null)?.text ?? "").trim() ? questionPutOnCard(tools.values()) : null;
       if (cardQuestion) appendLine(cardQuestion);
+      // A tool showed an interactive view: a messenger cannot draw it, the chat can.
+      const viewLine = await interactiveViewLine(options.chatId, tools.values());
+      if (viewLine) appendLine(viewLine);
     }
     const producedFiles = await producedForTurn({
       chatId: options.chatId,

@@ -213,8 +213,9 @@ if (onlyCase) {
   });
 
   console.log("\nIn a messenger's turn\n");
-  check("the answer is text, with no localhost link", messengerReport, (report) => {
+  check("the answer is text, with no localhost link, and says where the view can be used", messengerReport, (report) => {
     assert.match(report.reply, /Here is the board/);
+    assert.match(report.reply, /board showed an interactive view here/);
     assert.doesNotMatch(report.reply, /127\.0\.0\.1/);
     assert.doesNotMatch(report.modelSaw.join(" "), /127\.0\.0\.1/);
   });
