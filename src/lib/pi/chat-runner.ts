@@ -26,6 +26,9 @@ import { resolveEngineRun } from "@/lib/engines/resolve";
 import { isEngineProviderId } from "@/lib/engines/types";
 import { collectProducedFiles, mergeProducedGroups, type ProducedGroup } from "@/lib/files/produced";
 import { SubagentProgressTracker } from "@/lib/pi/subagent-progress";
+import { mcpAppRefOf } from "@/lib/mcp-apps/capture";
+import { mcpAppContextNote } from "@/lib/mcp-apps/context-note";
+import type { McpAppRef } from "@/lib/mcp-apps/types";
 import type { AgentProgressEvent, PiChatRunOptions, PiRuntimeStats, PiToolRecord, SubagentSnapshot } from "@/lib/pi/types";
 import { getChat, saveChat } from "@/lib/storage/chat-store";
 import { clearUsageSnapshotCache } from "@/lib/usage/usage-provider";
@@ -393,11 +396,16 @@ function upsertTimelineTool(parts: TurnTimelinePart[], tool: PiToolRecord): void
     output: tool.output,
     status: tool.status,
   };
+  // A tool with an interactive view: the chat keeps the view's reference on the call (lib/mcp-apps).
+  const mcpApp = mcpAppRefOf(tool.output);
   if (existing) {
     existing.toolName = next.toolName;
     existing.args = next.args;
     existing.output = next.output;
     existing.status = next.status;
+    if (mcpApp) existing.mcpApp = mcpApp;
+  } else if (mcpApp) {
+    parts.push({ ...next, mcpApp });
   } else {
     parts.push(next);
   }
@@ -438,6 +446,14 @@ function attachSubagentSnapshots(
     part.subagent = snapshot;
   }
   return parts;
+}
+
+function mcpAppDataPart(ref: McpAppRef) {
+  return {
+    type: "data-mcpApp" as const,
+    id: `mcp-app-${ref.toolCallId}`,
+    data: ref,
+  };
 }
 
 function subagentDataPart(snapshot: SubagentSnapshot) {
@@ -1187,7 +1203,9 @@ async function runPiAgentTextTurn(options: PiAgentTextOptions, scope: TurnSetupS
     disabled: options.enableEggentTools === false || Boolean(options.visit) || !chatAllowsVisits(options.chatContextMode) || onEngine,
     currentProjectId: options.projectId,
   });
-  const promptFor = promptForMessage(options.userMessage, onEngine ? "" : runtimeSuffix, mention);
+  // What interactive views in this chat told the model; a messenger turn reads them too.
+  const viewNote = options.publicShare || onEngine ? "" : await mcpAppContextNote(options.chatId).catch(() => "");
+  const promptFor = promptForMessage(options.userMessage, onEngine ? "" : runtimeSuffix, mention, viewNote);
 
   let session: Awaited<ReturnType<typeof createEggentPiSession>>;
   try {
@@ -1443,6 +1461,8 @@ async function runPiAgentTextTurn(options: PiAgentTextOptions, scope: TurnSetupS
           ? { type: "tool-output-error", toolCallId, errorText: stringifyForDisplay(output), dynamic: true }
           : { type: "tool-output-available", toolCallId, output: stringifyForDisplay(output), dynamic: true }
       );
+      const mcpApp = mcpAppRefOf(output);
+      if (mcpApp) live?.push(mcpAppDataPart(mcpApp));
     }
   });
 
@@ -2248,6 +2268,8 @@ export function createPiChatUIMessageStream(options: PiChatRunOptions) {
               output: stringifyForDisplay(output),
               dynamic: true,
             });
+            const mcpApp = mcpAppRefOf(output);
+            if (mcpApp) safeWrite(mcpAppDataPart(mcpApp));
           }
           // After the result is out, not before: whoever handed this turn over reads the question
           // from that result, and a stopped turn writes nothing more to its stream.

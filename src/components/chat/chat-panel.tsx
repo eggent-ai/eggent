@@ -39,6 +39,7 @@ import { ShellActionsProvider, type ShellActions } from "@/components/chat/shell
 import { EngineFallbackProvider, type EngineFallback } from "@/components/chat/engine-fallback";
 import { saveEngineChoice } from "@/lib/engines/client";
 import { readSteerDelivered, readSteerQueue, STEER_DELIVERED_PART, STEER_QUEUE_PART } from "@/lib/pi/steer-shape";
+import { useMcpApps } from "@/store/mcp-apps";
 import { steerRunOf, steerStateOf, type SteerView } from "@/components/chat/steer-bubble";
 import { chatMessagesToUIMessages, getLatestPendingInteraction } from "@/lib/chat/ui-messages";
 
@@ -1241,6 +1242,16 @@ export function ChatPanel({ initialQuickSkills = [], onboardingPending = false, 
   activeChatIdRef.current = activeChatId;
   const pendingInteractionRef = useRef(pendingInteraction);
   pendingInteractionRef.current = pendingInteraction;
+  // A message from an interactive view goes the way a typed one does: added to the
+  // working turn, or a turn of its own. Never as the answer to a question on screen.
+  useEffect(() => {
+    useMcpApps.getState().setSender(async (text: string) => {
+      if (pendingInteractionRef.current) throw new Error(t("mcpApp.message.question"));
+      onSubmitRef.current(text);
+    });
+    return () => useMcpApps.getState().setSender(null);
+  }, [t]);
+
   const voiceBindings = useMemo<VoiceCallBindings>(() => ({
     chatId: activeChatId || internalChatId,
     projectId: activeProjectId,

@@ -1,4 +1,5 @@
 import { createUIMessageStreamResponse } from "ai";
+import { mcpAppContextNote } from "@/lib/mcp-apps/context-note";
 import { NextRequest } from "next/server";
 import { createPiChatUIMessageStream } from "@/lib/pi/chat-runner";
 import { createChat, getChat } from "@/lib/storage/chat-store";
@@ -167,7 +168,9 @@ export async function POST(req: NextRequest) {
     // What was attached to this message, named for the agent: its session may have been built
     // before the file arrived. Not for a light chat, which reads nothing.
     const attachedNote = contextMode === "plain" ? null : await describeFreshAttachments(resolvedChatId, existing).catch(() => null);
-    const openFileNote = [openFileOnly, attachedNote].filter(Boolean).join("\n\n") || null;
+    // What interactive views in this chat told the model (lib/mcp-apps/context-note.ts).
+    const viewNote = contextMode === "plain" ? null : await mcpAppContextNote(resolvedChatId).catch(() => null);
+    const openFileNote = [openFileOnly, attachedNote, viewNote].filter(Boolean).join("\n\n") || null;
 
     if (process.env.EGGENT_AGENT_BACKEND !== "legacy") {
       // Deliberately not `req.signal`: a turn belongs to the chat, not to the

@@ -22,6 +22,8 @@ import { EmailApprovalCard } from "@/components/email/email-approval-card";
 import { emailApprovalFromToolOutput, type EmailApprovalCard as EmailApproval } from "@/lib/email/approval-card";
 import type { EmailReplyNotice } from "@/lib/email/types";
 import { FilesProduced } from "./files-produced";
+import { McpAppCard } from "@/components/mcp-apps/mcp-app-card";
+import type { McpAppRef } from "@/lib/mcp-apps/types";
 import { GoogleConnectCard } from "@/components/google-connect-card";
 import { connectUrlFromToolOutput, pickUrlFromToolOutput } from "@/lib/google/connect-link";
 import { SendToContact, useMailReply } from "@/components/mail/mail-reply";
@@ -444,11 +446,12 @@ export function MessageBubble({ message, shellScope }: MessageBubbleProps) {
   }
 
   const voiceCall = voiceCallOf(message.parts);
-  if (!renderedParts.some(Boolean) && !voiceCall) return null;
+  if (!renderedParts.some(Boolean) && !voiceCall && !mcpAppsOf(message.parts).length) return null;
   const learned = learnedNoticeOf(message.parts);
   const emailReplies = emailRepliesOf(message.parts);
   const emailApprovals = emailApprovalsOf(message.parts);
   const producedFiles = producedFilesOf(message.parts);
+  const mcpApps = mcpAppsOf(message.parts);
   const googleConnect = googleLinkOf(message.parts, connectUrlFromToolOutput);
   const googlePick = googleLinkOf(message.parts, pickUrlFromToolOutput);
 
@@ -464,6 +467,7 @@ export function MessageBubble({ message, shellScope }: MessageBubbleProps) {
       <div className="flex min-w-0 flex-1 flex-col gap-3 pt-0.5 text-[15px]/[26px]">
         {voiceCall ? <VoiceCallCard record={voiceCall} hasSummary={renderedParts.some(Boolean)} /> : null}
         {renderedParts}
+        {mcpApps.map((app) => <McpAppCard key={app.viewId} app={app} />)}
         {producedFiles.length > 0 ? <FilesProduced groups={producedFiles} /> : null}
         {learned ? <LearnedNote notice={learned} /> : null}
         {emailApprovals.map((card) => <EmailApprovalCard key={card.url} card={card} />)}
@@ -516,6 +520,20 @@ function finalAnswerText(parts: UIMessage["parts"]): string {
     .map((part) => part.text.trim())
     .filter(Boolean)
     .join("\n\n");
+}
+
+/** The interactive views of this answer's MCP tools, one card each, in the order they came. */
+function mcpAppsOf(parts: UIMessage["parts"]): McpAppRef[] {
+  const apps = new Map<string, McpAppRef>();
+  for (const part of parts) {
+    const candidate = part as { type?: string; data?: unknown };
+    if (candidate.type !== "data-mcpApp") continue;
+    const data = candidate.data as McpAppRef | null | undefined;
+    if (data && typeof data === "object" && typeof data.viewId === "string" && typeof data.server === "string") {
+      apps.set(data.toolCallId || data.viewId, data);
+    }
+  }
+  return [...apps.values()];
 }
 
 /** The files this answer made, when it made any: the row under it. */

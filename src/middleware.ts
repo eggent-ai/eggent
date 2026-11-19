@@ -16,6 +16,8 @@ function isPublicApi(req: NextRequest, pathname: string): boolean {
   // A page shown in a sandboxed frame carries no cookie; its token is checked by the route.
   if (pathname.startsWith("/api/files/page/")) return true;
   if (pathname.startsWith("/api/shares/page/")) return true;
+  // A view's sandbox proxy carries no cookie either (lib/mcp-apps/sandbox.ts).
+  if (pathname.startsWith("/api/mcp-apps/sandbox/") && req.method === "GET") return true;
   if (pathname === "/api/external/message") return true;
   if (pathname === "/api/external/media-message") return true;
   if (pathname === "/api/external/guest") return true;

@@ -49,6 +49,8 @@ function reset(): void {
   delete process.env.PI_MCP_ADAPTER_OAUTH_FILE_KEY;
   delete process.env.EGGENT_MCP_OAUTH_STORE;
   delete process.env.EGGENT_MCP_TRUST_WORKSPACE;
+  // Views of MCP tools write a setting of their own; these checks are about the store.
+  process.env.EGGENT_MCP_APPS = "off";
 }
 
 console.log("MCP OAuth tokens");

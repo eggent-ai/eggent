@@ -83,6 +83,14 @@ export function chatMessagesToUIMessages(chatMessages: ChatMessage[]): UIMessage
           if (uiPart) parts.push(uiPart);
           // A helper's progress travels as the same data part it streamed as, so
           // a reloaded chat draws its helpers exactly as they were watched.
+          // A tool's interactive view, as it streamed: the card draws it again from the stored view.
+          if (storedPart.type === "tool" && storedPart.mcpApp) {
+            parts.push({
+              type: "data-mcpApp",
+              id: `mcp-app-${storedPart.toolCallId}`,
+              data: storedPart.mcpApp,
+            } as UIMessage["parts"][number]);
+          }
           if (storedPart.type === "tool" && storedPart.subagent) {
             parts.push({
               type: "data-piSubagent",

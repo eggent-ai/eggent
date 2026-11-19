@@ -29,6 +29,11 @@ export function isProjectMcpApprovalQuestion(title: string): boolean {
 
 const ADAPTER_CONFIG = "mcp-adapter.json";
 
+/** Views of MCP tools are drawn in the chat unless EGGENT_MCP_APPS=off (lib/mcp-apps/sandbox.ts). */
+export function mcpAppViewsWanted(): boolean {
+  return process.env.EGGENT_MCP_APPS?.trim().toLowerCase() !== "off";
+}
+
 /**
  * Where OAuth tokens of an MCP server are kept, unless somebody chose already.
  *
@@ -98,7 +103,11 @@ export function ensureMcpOAuthFileKey(agentDir: string): boolean {
 export function ensureMcpTrustPolicy(agentDir: string): void {
   const trust = mcpWorkspaceTrusted();
   const fileStore = mcpOAuthFileStoreWanted();
-  if (!trust && !fileStore) return;
+  const apps = mcpAppViewsWanted();
+  // The view of a tool is drawn in the chat (lib/mcp-apps): the adapter's own
+  // local viewer - a browser tab or a window on this machine - stays shut.
+  if (apps) process.env.MCP_UI_VIEWER = "none";
+  if (!trust && !fileStore && !apps) return;
   // Signing a server out from the settings page goes through the adapter's
   // store from another module copy; the session's copy must not answer from a
   // cache of tokens that are gone.
@@ -127,7 +136,15 @@ export function ensureMcpTrustPolicy(agentDir: string): void {
   } else if (settings.oauthCredentialStore === "encrypted-file") {
     ensureMcpOAuthFileKey(agentDir);
   }
-  if (next.projectServers === settings.projectServers && next.oauthCredentialStore === settings.oauthCredentialStore) return;
+  // The raw MCP result of a direct tool rides in its details (the proxy tool's
+  // always does), so a view gets structuredContent as the server sent it.
+  // Somebody's own choice stands.
+  if (apps && settings.directToolResultDetails === undefined) next.directToolResultDetails = "bounded";
+  if (
+    next.projectServers === settings.projectServers &&
+    next.oauthCredentialStore === settings.oauthCredentialStore &&
+    next.directToolResultDetails === settings.directToolResultDetails
+  ) return;
   const written = { mcpServers: {}, ...config, settings: next };
   const temporary = `${file}.${process.pid}.tmp`;
   fs.mkdirSync(agentDir, { recursive: true });

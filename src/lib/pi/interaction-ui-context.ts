@@ -2,6 +2,7 @@ import type { ExtensionUIContext, ExtensionUIDialogOptions, TerminalInputHandler
 import type { PiPendingInteraction } from "@/lib/pi/interaction-types";
 import { isProjectMcpApprovalQuestion, mcpWorkspaceTrusted } from "@/lib/pi/mcp-trust";
 import { createPendingInteraction } from "@/lib/pi/pending-interactions";
+import { isAdapterViewerNotice } from "@/lib/mcp-apps/notices";
 
 export interface EggentPiInteractionContextOptions {
   runId: string;
@@ -83,6 +84,8 @@ export function createEggentPiExtensionUIContext(
       );
     },
     notify(message, type = "info") {
+      // The adapter's own local viewer: the chat draws the view instead (lib/mcp-apps).
+      if (isAdapterViewerNotice(message)) return;
       const url = extractUrl(message);
       const now = new Date().toISOString();
       options.onInteraction?.({

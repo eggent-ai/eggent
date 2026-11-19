@@ -44,6 +44,8 @@ import { emailEnabled, emailPromptLine } from "@/lib/email/config";
 import { createEmailToolGuardExtension } from "@/lib/email/tool-guard";
 import { createOwnToolGuardExtension } from "@/lib/pi/own-tool-guard";
 import { createMcpOAuthReturnExtension } from "@/lib/pi/mcp-oauth-return";
+import { createMcpAppsExtension } from "@/lib/pi/mcp-apps-extension";
+import { mcpAppsEnabled } from "@/lib/mcp-apps/sandbox";
 import { noteMcpSession, withMcpOAuthReturnDefinition } from "@/lib/mcp/oauth-return";
 import type { MailReplyInfo } from "@/lib/mail/types";
 import type { ChatContextMode, ChatFile, ProjectSkillMetadata } from "@/lib/types";
@@ -961,6 +963,10 @@ export async function createEggentPiSession(options: PiSessionOptions = {}) {
       ...(corePiToolsOnly ? [] : [createOwnToolGuardExtension()]),
       // An MCP sign-in comes back to this workspace instead of a dead 127.0.0.1 page.
       ...(corePiToolsOnly || !options.chatId ? [] : [createMcpOAuthReturnExtension(options.chatId)]),
+      // A tool with an interactive view (MCP Apps): the view is drawn in the chat (lib/mcp-apps).
+      ...(corePiToolsOnly || !options.chatId || !mcpAppsEnabled()
+        ? []
+        : [createMcpAppsExtension({ chatId: options.chatId, scope: normalizeProjectId(options.projectId) ?? "none" })]),
       // What the agent writes into a file is kept as a version of it (lib/files/versions).
       createFileVersionsExtension({ chatId: options.chatId, runOf: () => turn.runId }),
     ],

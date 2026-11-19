@@ -1,0 +1,79 @@
+"use client";
+
+import { create } from "zustand";
+import type { McpAppRef, McpAppViewPayload } from "@/lib/mcp-apps/types";
+
+/**
+ * Where each view of the chat is drawn - in its card, beside the chat, or full
+ * screen - and how a view's message reaches the chat. One view at a time
+ * beside the chat and one full screen; the card of a view drawn elsewhere
+ * shows a placeholder, so one view never runs in two frames at once.
+ */
+
+type Sender = (text: string) => Promise<void>;
+
+interface McpAppsState {
+  besideViewId: string | null;
+  besideRef: McpAppRef | null;
+  fullscreenViewId: string | null;
+  sender: Sender | null;
+  openBeside: (ref: McpAppRef) => void;
+  closeBeside: () => void;
+  setFullscreen: (viewId: string | null) => void;
+  setSender: (sender: Sender | null) => void;
+}
+
+export const useMcpApps = create<McpAppsState>((set) => ({
+  besideViewId: null,
+  besideRef: null,
+  fullscreenViewId: null,
+  sender: null,
+  openBeside: (ref) => set({ besideViewId: ref.viewId, besideRef: ref, fullscreenViewId: null }),
+  closeBeside: () => set({ besideViewId: null, besideRef: null }),
+  setFullscreen: (viewId) => set({ fullscreenViewId: viewId }),
+  setSender: (sender) => set({ sender }),
+}));
+
+type Loaded = { payload: McpAppViewPayload } | { error: string; status?: number };
+const payloads = new Map<string, Promise<Loaded>>();
+
+/** A view's payload, asked for once per page (a reload asks again: the sandbox key expires). */
+export function loadViewPayload(viewId: string, fresh = false): Promise<Loaded> {
+  if (fresh) payloads.delete(viewId);
+  let loaded = payloads.get(viewId);
+  if (!loaded) {
+    loaded = fetch(`/api/mcp-apps/views/${encodeURIComponent(viewId)}`, { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return { error: `HTTP ${response.status}`, status: response.status };
+        return { payload: (await response.json()) as McpAppViewPayload };
+      })
+      .catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }));
+    loaded.then((value) => {
+      if ("error" in value) payloads.delete(viewId);
+    });
+    payloads.set(viewId, loaded);
+  }
+  return loaded;
+}
+
+async function post(path: string, body: unknown): Promise<unknown> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
+export function viewRpc(viewId: string, method: string, params: unknown, confirmed = false): Promise<{ result?: unknown; error?: { code: number; message: string; reason?: string } }> {
+  return post("/api/mcp-apps/rpc", { viewId, method, params, confirmed }) as Promise<{ result?: unknown; error?: { code: number; message: string; reason?: string } }>;
+}
+
+export function viewContext(viewId: string, content: unknown, structuredContent: unknown): Promise<unknown> {
+  return post("/api/mcp-apps/context", { viewId, content, structuredContent });
+}
+
+export function viewConsent(viewId: string, change: { permission?: string; tool?: string; allow: boolean }): Promise<unknown> {
+  return post("/api/mcp-apps/consent", { viewId, ...change });
+}

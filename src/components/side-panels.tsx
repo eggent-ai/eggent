@@ -9,10 +9,12 @@
 import { BrowserPanel } from "@/components/browser-panel";
 import { FilesPanel } from "@/components/files-panel";
 import { TerminalPanel } from "@/components/terminal-panel";
+import { McpAppPanel } from "@/components/mcp-apps/mcp-app-panel";
 
 export function SidePanels() {
   return (
     <>
+      <McpAppPanel />
       <BrowserPanel />
       <TerminalPanel />
       <FilesPanel />

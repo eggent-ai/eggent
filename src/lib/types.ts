@@ -5,6 +5,7 @@
 import type { LearnedNotice } from "@/lib/learning/types";
 import type { ProducedGroup } from "@/lib/files/produced";
 import type { PiRuntimeStats, SubagentSnapshot } from "@/lib/pi/types";
+import type { McpAppRef } from "@/lib/mcp-apps/types";
 import type { ChatHome } from "@/lib/remote/types";
 import type { MailReplyInfo } from "@/lib/mail/types";
 import type { EmailLetterInfo, EmailReplyNotice } from "@/lib/email/types";
@@ -95,6 +96,8 @@ export type ChatMessagePart =
       status?: "running" | "completed" | "error";
       /** For an Agent call: the helper's progress as it last stood. */
       subagent?: SubagentSnapshot;
+      /** For an MCP tool with an interactive view: the view the chat draws (lib/mcp-apps). */
+      mcpApp?: McpAppRef;
     };
 
 export interface ChatMessage {
