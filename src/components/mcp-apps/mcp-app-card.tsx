@@ -8,7 +8,7 @@
  * a placeholder here; full screen lays it over everything. The view itself is
  * the server's own page, in a sandbox that cannot reach the workspace.
  */
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AppWindow, Maximize2, Minimize2, PanelRight, PanelRightClose, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n/provider";
@@ -113,6 +113,34 @@ export function McpAppCard({ app }: { app: McpAppRef }) {
   const closeBeside = useMcpApps((state) => state.closeBeside);
   const border = app.prefersBorder !== false;
 
+  // Full screen takes the card out of the chat's flow. Without something of its
+  // height left behind, the chat got shorter, the scroll position was clamped,
+  // and leaving full screen landed at the top of the chat instead of the card.
+  // The card's height is kept while it is in the chat, a spacer holds it while
+  // it is full screen, and coming back - from full screen or from beside the
+  // chat - brings the card into view.
+  const holderRef = useRef<HTMLDivElement | null>(null);
+  const inlineHeight = useRef(0);
+  const [heldHeight, setHeldHeight] = useState<number | null>(null);
+  const away = fullscreen || beside;
+  const wasAway = useRef(away);
+  useEffect(() => {
+    const holder = holderRef.current;
+    if (!holder || fullscreen) return;
+    const watch = new ResizeObserver(() => {
+      inlineHeight.current = holder.getBoundingClientRect().height;
+    });
+    watch.observe(holder);
+    return () => watch.disconnect();
+  }, [fullscreen]);
+  useLayoutEffect(() => {
+    setHeldHeight(fullscreen ? inlineHeight.current || null : null);
+  }, [fullscreen]);
+  useLayoutEffect(() => {
+    if (wasAway.current && !away) holderRef.current?.scrollIntoView({ block: "nearest" });
+    wasAway.current = away;
+  }, [away]);
+
   useEffect(() => {
     if (!fullscreen) return;
     const onKey = (event: KeyboardEvent) => {
@@ -123,6 +151,7 @@ export function McpAppCard({ app }: { app: McpAppRef }) {
   }, [fullscreen, setFullscreen]);
 
   return (
+    <div ref={holderRef} style={heldHeight ? { minHeight: heldHeight } : undefined} data-mcp-app-holder={app.viewId}>
     <section
       aria-label={t("mcpApp.card.label", { server: app.server })}
       {...(fullscreen ? { role: "dialog", "aria-modal": true } : {})}
@@ -146,5 +175,6 @@ export function McpAppCard({ app }: { app: McpAppRef }) {
         <McpAppSurface app={app} place={fullscreen ? "fullscreen" : "inline"} />
       )}
     </section>
+    </div>
   );
 }
