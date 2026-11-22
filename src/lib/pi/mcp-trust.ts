@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { installMcpRefreshGuard } from "@/lib/mcp/refresh-guard";
 
 /**
  * A project's MCP servers, and who may start them.
@@ -101,6 +102,9 @@ export function ensureMcpOAuthFileKey(agentDir: string): boolean {
  * and goes by projectServers instead.
  */
 export function ensureMcpTrustPolicy(agentDir: string): void {
+  // Every copy of the adapter in this process refreshes an OAuth token through
+  // one guard, so a rotating refresh token is never presented twice.
+  installMcpRefreshGuard();
   const trust = mcpWorkspaceTrusted();
   const fileStore = mcpOAuthFileStoreWanted();
   const apps = mcpAppViewsWanted();
