@@ -9,6 +9,7 @@
  * the server's own page, in a sandbox that cannot reach the workspace.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { AppWindow, Maximize2, Minimize2, PanelRight, PanelRightClose, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n/provider";
@@ -141,6 +142,21 @@ export function McpAppCard({ app }: { app: McpAppRef }) {
     wasAway.current = away;
   }, [away]);
 
+  // Full screen is `position: fixed` on the card where it stands, so the frame
+  // is kept. An ancestor with a transform, filter or containment would trap it
+  // inside the chat's scrolling list instead; if the card does not cover the
+  // viewport once laid out, it is moved to the page's body (a new frame).
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const [portal, setPortal] = useState(false);
+  useLayoutEffect(() => {
+    if (!fullscreen) {
+      setPortal(false);
+      return;
+    }
+    const box = sectionRef.current?.getBoundingClientRect();
+    if (box && (Math.abs(box.top) > 1 || Math.abs(box.left) > 1 || Math.abs(box.width - window.innerWidth) > 1)) setPortal(true);
+  }, [fullscreen]);
+
   useEffect(() => {
     if (!fullscreen) return;
     const onKey = (event: KeyboardEvent) => {
@@ -150,9 +166,9 @@ export function McpAppCard({ app }: { app: McpAppRef }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [fullscreen, setFullscreen]);
 
-  return (
-    <div ref={holderRef} style={heldHeight ? { minHeight: heldHeight } : undefined} data-mcp-app-holder={app.viewId}>
+  const section = (
     <section
+      ref={sectionRef}
       aria-label={t("mcpApp.card.label", { server: app.server })}
       {...(fullscreen ? { role: "dialog", "aria-modal": true } : {})}
       className={
@@ -175,6 +191,10 @@ export function McpAppCard({ app }: { app: McpAppRef }) {
         <McpAppSurface app={app} place={fullscreen ? "fullscreen" : "inline"} />
       )}
     </section>
+  );
+  return (
+    <div ref={holderRef} style={heldHeight ? { minHeight: heldHeight } : undefined} data-mcp-app-holder={app.viewId}>
+      {fullscreen && portal ? createPortal(section, document.body) : section}
     </div>
   );
 }
