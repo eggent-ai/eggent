@@ -23,6 +23,11 @@ type Question =
 
 const INLINE_MIN = 120;
 
+/** What the view is told: beside the chat it has a fixed full-height place, which views treat as full screen. */
+function modeOf(place: FramePlace): DisplayMode {
+  return place === "inline" ? "inline" : "fullscreen";
+}
+
 function inlineMax(): number {
   return Math.max(320, Math.round(window.innerHeight * 0.7));
 }
@@ -77,7 +82,7 @@ export function McpAppFrame({
     toolInfo: { id: view.toolCallId, tool: view.tool },
     theme: currentTheme(),
     styles: { variables: hostStyleVariables() },
-    displayMode: placeRef.current === "fullscreen" ? "fullscreen" : "inline",
+    displayMode: modeOf(placeRef.current),
     availableDisplayModes: ["inline", "fullscreen"],
     containerDimensions: dimensions(),
     locale,
@@ -173,7 +178,7 @@ export function McpAppFrame({
       theme: currentTheme(),
       styles: { variables: hostStyleVariables() },
       containerDimensions: dimensions(),
-      displayMode: placeRef.current === "fullscreen" ? "fullscreen" : "inline",
+      displayMode: modeOf(placeRef.current),
     });
     const themeWatch = new MutationObserver(send);
     themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
@@ -195,7 +200,7 @@ export function McpAppFrame({
   // Into or out of full screen: same frame, new size and mode.
   useEffect(() => {
     bridgeRef.current?.hostContextChanged({
-      displayMode: place === "fullscreen" ? "fullscreen" : "inline",
+      displayMode: modeOf(place),
       containerDimensions: dimensions(),
     });
   }, [place, dimensions]);
