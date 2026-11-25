@@ -56,6 +56,10 @@ function LoginPageClient() {
   // Undefined until asked, so neither the link nor the sentence about having
   // none flashes before the answer.
   const [resetUrl, setResetUrl] = useState<string | null | undefined>(undefined);
+  // Signing in through the organization, when whoever hosts this offers it;
+  // with passwords off it is the only way, and the form is not drawn at all.
+  const [ssoUrl, setSsoUrl] = useState<string | null>(null);
+  const [passwordOff, setPasswordOff] = useState(false);
 
   const nextParam = searchParams.get("next");
   const nextPath = useMemo(() => normalizeNextPath(nextParam), [nextParam]);
@@ -109,12 +113,16 @@ function LoginPageClient() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/auth/status", { cache: "no-store", headers: { accept: "application/json" } })
+    const statusUrl = `/api/auth/status${nextParam ? `?next=${encodeURIComponent(normalizeNextPath(nextParam))}` : ""}`;
+    fetch(statusUrl, { cache: "no-store", headers: { accept: "application/json" } })
       .then((response) => response.json().catch(() => null))
-      .then((body: { passwordResetUrl?: unknown } | null) => {
+      .then((body: { passwordResetUrl?: unknown; ssoUrl?: unknown; passwordLoginDisabled?: unknown } | null) => {
         if (cancelled) return;
         const url = typeof body?.passwordResetUrl === "string" ? body.passwordResetUrl : "";
         setResetUrl(/^https?:\/\//.test(url) ? url : null);
+        const sso = typeof body?.ssoUrl === "string" && /^https?:\/\//.test(body.ssoUrl) ? body.ssoUrl : null;
+        setSsoUrl(sso);
+        setPasswordOff(Boolean(sso) && body?.passwordLoginDisabled === true);
       })
       .catch(() => {
         if (!cancelled) setResetUrl(null);
@@ -122,7 +130,7 @@ function LoginPageClient() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [nextParam]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -192,6 +200,20 @@ function LoginPageClient() {
             </p>
           )}
 
+          {ssoUrl && (
+            <div className={passwordOff ? "" : "mb-6"}>
+              <Button asChild className="h-11 w-full gap-2">
+                <a href={ssoUrl}>{t("login.sso")}</a>
+              </Button>
+              {passwordOff ? (
+                <p className="mt-4 text-xs leading-relaxed text-muted-foreground">{t("login.ssoOnly")}</p>
+              ) : (
+                <p className="mt-4 text-center text-xs text-muted-foreground">{t("login.ssoOr")}</p>
+              )}
+            </div>
+          )}
+
+          {!passwordOff && (<>
           <form className="space-y-4" onSubmit={handleSubmit}>
             <div className="space-y-2">
               <Label htmlFor="username">{t("login.username")}</Label>
@@ -252,6 +274,7 @@ function LoginPageClient() {
           ) : resetUrl === null ? (
             <p className="mt-6 text-xs leading-relaxed text-muted-foreground">{t("login.noReset")}</p>
           ) : null}
+          </>)}
         </section>
       </div>
     </main>

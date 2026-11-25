@@ -17,6 +17,9 @@ const enMessages = {
   "login.showPassword": "Show",
   "login.hidePassword": "Hide",
   "login.noReset": "There is no password reset here. On a self-hosted workspace it is changed on the server; on a hosted one, support can help.",
+  "login.sso": "Sign in with your organization account",
+  "login.ssoOr": "or with a login and password",
+  "login.ssoOnly": "Your organization signs people in with its own accounts. If you cannot get in, ask its administrator.",
   "login.forgotPassword": "Forgot your password?",
 
   "schedules.emptyAction": "Ask for one in chat",
@@ -1181,6 +1184,7 @@ const enMessages = {
   "api.error.invalidJsonPayload": "Invalid JSON payload",
   "api.error.usernamePasswordRequired": "Username and password are required.",
   "api.error.authDisabled": "Authentication is disabled.",
+  "api.error.passwordLoginDisabled": "Passwords are turned off here: sign in with your organization account.",
   "api.error.invalidCredentials": "Invalid credentials.",
   "api.error.loginFailed": "Login failed.",
   "api.error.handoffInvalid": "This sign-in link has already been used or has expired.",

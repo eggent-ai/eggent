@@ -11,6 +11,7 @@ import {
   isRequestSecure,
 } from "@/lib/auth/session";
 import { getServerTranslator } from "@/i18n/server";
+import { passwordLoginDisabled } from "@/lib/auth/sso";
 
 interface LoginBody {
   username?: unknown;
@@ -33,6 +34,11 @@ export async function POST(req: NextRequest) {
         { error: t("api.error.usernamePasswordRequired") },
         { status: 400 }
       );
+    }
+
+    // The organization turned passwords off: whoever knows one is no closer.
+    if (passwordLoginDisabled()) {
+      return Response.json({ error: t("api.error.passwordLoginDisabled") }, { status: 403 });
     }
 
     const settings = await getSettings();

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { passwordLoginDisabled, ssoLoginUrl } from "@/lib/auth/sso";
 import { AUTH_COOKIE_NAME } from "@/lib/auth/session";
 import { verifyActiveSession } from "@/lib/auth/session-floor";
 
@@ -52,8 +53,14 @@ function shouldBypass(pathname: string): boolean {
 }
 
 function buildLoginRedirect(req: NextRequest): NextResponse {
-  const loginUrl = new URL("/login", req.url);
   const next = `${req.nextUrl.pathname}${req.nextUrl.search}`;
+  // With the password off, the organization's sign-in is the only way in:
+  // straight there, rather than to a form that cannot be used.
+  if (passwordLoginDisabled()) {
+    const sso = ssoLoginUrl(req.nextUrl.pathname);
+    if (sso) return NextResponse.redirect(sso);
+  }
+  const loginUrl = new URL("/login", req.url);
   if (next && next !== "/") {
     loginUrl.searchParams.set("next", next);
   }
