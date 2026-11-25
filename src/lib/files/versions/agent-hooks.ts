@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext, InlineExtension } from "@earendil-works/pi-coding-agent";
 import { ownerChatIdOfHelper } from "@/lib/pi/helper-deliveries";
+import { addHelperHook } from "@/lib/pi/helper-hooks";
 import {
   captureAfter,
   captureBefore,
@@ -165,7 +166,6 @@ export function createFileVersionsExtension(binding: { chatId?: string; runOf: (
   };
 }
 
-const HELPER_HOOKS_KEY = Symbol.for("eggent.helperHooks");
 
 /**
  * For the helpers the agent starts, scheduled tasks among them: they are
@@ -174,12 +174,12 @@ const HELPER_HOOKS_KEY = Symbol.for("eggent.helperHooks");
  * (helper-tools.ts). Their versions are signed with the chat that started them.
  */
 export function provideHelperVersionHooks(): void {
-  (globalThis as unknown as Record<symbol, unknown>)[HELPER_HOOKS_KEY] = (pi: ExtensionAPI) => {
+  addHelperHook("file-versions", (pi: ExtensionAPI) => {
     registerVersionHooks(pi, (ctx, run) => {
       const owner = ownerChatIdOfHelper(ctx);
       return { kind: "agent", helper: true, run, ...(owner ? { chat: owner } : {}) };
     });
-  };
+  });
 }
 
 provideHelperVersionHooks();

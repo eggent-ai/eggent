@@ -22,6 +22,7 @@ import { openChatSessionManager } from "@/lib/pi/session-files";
 import { logExtensionError, ownsScheduleStore, shutdownSessionExtensions } from "@/lib/pi/session-lifecycle";
 import { createSchedulePolicyExtension } from "@/lib/pi/schedule-policy";
 import { createFileVersionsExtension } from "@/lib/files/versions/agent-hooks";
+import { createAuditExtension } from "@/lib/audit/extension";
 import { fileHistoryGuidance } from "@/lib/files/versions/service";
 import { browserGuidance } from "@/lib/browser/guidance";
 import { ensureHelperToolsExtension, withoutHelperTools } from "@/lib/pi/helper-tools";
@@ -971,6 +972,9 @@ export async function createEggentPiSession(options: PiSessionOptions = {}) {
         : [createMcpAppsExtension({ chatId: options.chatId, scope: normalizeProjectId(options.projectId) ?? "none" })]),
       // What the agent writes into a file is kept as a version of it (lib/files/versions).
       createFileVersionsExtension({ chatId: options.chatId, runOf: () => turn.runId }),
+      // What the agent was asked and did, sent to whoever hosts this for an
+      // organization (inert without EGGENT_AUDIT_API_URL).
+      createAuditExtension({ chatId: options.chatId }),
     ],
     additionalSkillPaths: projectSkillPaths,
     extensionsOverride: withoutHelperTools,
