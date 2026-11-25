@@ -25,8 +25,8 @@ writeSkill("design-system", "company");
 writeSkill("my-notes");
 
 const store = await import("../src/lib/storage/project-store.ts");
-const { GLOBAL_PROJECT_ID } = await import("../src/lib/orchestrator-scope.ts").catch(() => ({ GLOBAL_PROJECT_ID: "none" }));
-const scope = GLOBAL_PROJECT_ID || "none";
+// The orchestrator's own scope id (project-store's GLOBAL_PROJECT_ID).
+const scope = "none";
 
 let failed = 0;
 async function check(name: string, fn: () => unknown | Promise<unknown>): Promise<void> {
