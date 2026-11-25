@@ -303,6 +303,8 @@ export interface ProjectSkillMetadata {
   skillDir: string;
   /** Written by the agent itself rather than installed or made by the person. */
   learned?: boolean;
+  /** Given by the person's organization and kept in step by it: not theirs, or the agent's, to change. */
+  company?: boolean;
 }
 
 // --- Memory ---

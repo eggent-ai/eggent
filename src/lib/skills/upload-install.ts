@@ -16,7 +16,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { SKILL_REPLACED_DIRNAME } from "@/lib/skills/limits";
 import type { CheckedSkill } from "@/lib/skills/upload-check";
-import { ensureProjectSkillsDir, findProjectSkillDir } from "@/lib/storage/project-store";
+import { ensureProjectSkillsDir, findProjectSkillDir, isCompanySkillDir } from "@/lib/storage/project-store";
 
 /** Where an upload is assembled. A dot first keeps the runtime from reading it as a skill. */
 const STAGING_PREFIX = ".incoming-";
@@ -33,7 +33,7 @@ export type SkillInstall =
       /** Where the previous version went, relative to the workspace's skills folder. */
       keptAs: string | null;
     }
-  | { ok: false; code: "exists" | "writeFailed" };
+  | { ok: false; code: "exists" | "company" | "writeFailed" };
 
 function isTaken(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException | null)?.code;
@@ -94,6 +94,8 @@ export async function installUploadedSkill(
   const base = await ensureProjectSkillsDir(projectId);
   const existing = await findProjectSkillDir(projectId, skill.name);
   if (existing && !options.replace) return { ok: false, code: "exists" };
+  // The organization's own skill is not replaced by an upload of the same name.
+  if (existing && (await isCompanySkillDir(existing))) return { ok: false, code: "company" };
 
   await sweepStaleStaging(base);
 

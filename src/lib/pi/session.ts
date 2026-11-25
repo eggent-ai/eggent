@@ -183,7 +183,9 @@ function formatProjectSkillsContext(options: {
         : skillFile;
       // The agent's own skills are shared by every project, so one seen from a
       // project says where it comes from.
-      const mark = skill.learned ? " [learned]" : options.inherited?.has(skill) ? " [orchestrator]" : "";
+      // The organization's skills are its rules for this work: marked so the
+      // agent does not offer to change them.
+      const mark = skill.company ? " [company]" : skill.learned ? " [learned]" : options.inherited?.has(skill) ? " [orchestrator]" : "";
       return `| ${skill.name} | ${cwdRelative} | ${skillFile} | ${skill.description}${mark} |`;
     })
     .join("\n");
@@ -837,10 +839,10 @@ export async function createEggentPiSession(options: PiSessionOptions = {}) {
   const orchestratorSkills = bare || publicShare || !projectId
     ? []
     : (await loadProjectSkillsMetadata(GLOBAL_PROJECT_ID)).filter(
-        (skill) => (skill.learned || inheritsOrchestrator)
+        (skill) => (skill.learned || skill.company || inheritsOrchestrator)
           && !ownSkills.some((own) => own.name.toLowerCase() === skill.name.toLowerCase())
       );
-  const inheritedSkills = new Set(orchestratorSkills.filter((skill) => !skill.learned));
+  const inheritedSkills = new Set(orchestratorSkills.filter((skill) => !skill.learned && !skill.company));
   const projectSkills = [...ownSkills, ...orchestratorSkills];
   const projectSkillPaths = projectSkills.map((skill) => path.join(skill.skillDir, "SKILL.md"));
   // Read the scope's own file rather than the session cwd: an orchestrator run

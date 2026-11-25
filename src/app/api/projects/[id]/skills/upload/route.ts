@@ -92,7 +92,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!installed.ok) {
     return installed.code === "exists"
       ? failure(409, "exists", [t("skills.upload.error.exists", { skill: skill.name })])
-      : failure(500, "writeFailed", [t("skills.upload.error.writeFailed")]);
+      : installed.code === "company"
+        ? failure(403, "company", [t("skills.company.locked", { skill: skill.name })])
+        : failure(500, "writeFailed", [t("skills.upload.error.writeFailed")]);
   }
 
   publishUiSyncEvent({

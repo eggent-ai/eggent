@@ -660,6 +660,7 @@ export async function loadProjectSkillsMetadata(
           description,
           skillDir,
           ...(frontmatter.origin === "learned" ? { learned: true } : {}),
+          ...(frontmatter.origin === "company" ? { company: true } : {}),
         });
       }
     } catch {
@@ -668,6 +669,23 @@ export async function loadProjectSkillsMetadata(
   }
   return list.sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/**
+ * A skill the person's organization gives them carries `origin: company`: it
+ * is written and kept in step from outside this workspace, so nothing here -
+ * the person's screens or the agent's tools - changes or removes it. A copy
+ * changed by other means is put back by whoever delivered it.
+ */
+export async function isCompanySkillDir(skillDir: string): Promise<boolean> {
+  try {
+    const { frontmatter } = parseFrontmatter(await fs.readFile(path.join(skillDir, SKILL_FILE), "utf-8"));
+    return frontmatter.origin === "company";
+  } catch {
+    return false;
+  }
+}
+
+export const COMPANY_SKILL_REFUSAL = "This skill comes from your organization and is kept in step by it; it cannot be changed or removed here. Ask the organization's administrator.";
 
 /**
  * Create a new skill in the project (Agent Skills spec).
@@ -1274,6 +1292,7 @@ export async function writeSkillFile(
   } catch {
     return { success: false, error: `Skill "${skillName}" not found. Create the skill first with create_skill.` };
   }
+  if (await isCompanySkillDir(skillDir)) return { success: false, error: COMPANY_SKILL_REFUSAL };
 
   const normalized = path.normalize(relativePath).replace(/^[/\\]+/, "");
   if (normalized.includes("..")) {
@@ -1327,6 +1346,7 @@ export async function updateSkill(
   if (!skillDir) {
     return { success: false, error: `Skill "${skillName}" not found.` };
   }
+  if (await isCompanySkillDir(skillDir)) return { success: false, error: COMPANY_SKILL_REFUSAL };
 
   const skillFilePath = path.join(skillDir, SKILL_FILE);
   let raw: string;
@@ -1432,7 +1452,7 @@ export async function deleteSkill(
   skillName: string
 ): Promise<
   | { success: true; skillDir: string; versionsRemoved: number }
-  | { success: false; error: string; code: "invalid-name" | "not-found" | "failed" }
+  | { success: false; error: string; code: "invalid-name" | "not-found" | "company" | "failed" }
 > {
   const exact = skillName.trim();
   const lower = exact.toLowerCase();
@@ -1447,6 +1467,9 @@ export async function deleteSkill(
     }
   }
   if (found.length === 0) return { success: false, error: `Skill "${lower}" not found.`, code: "not-found" };
+  for (const dir of found) {
+    if (await isCompanySkillDir(dir)) return { success: false, error: COMPANY_SKILL_REFUSAL, code: "company" };
+  }
 
   try {
     // `force` because on a filesystem that ignores case the two spellings are

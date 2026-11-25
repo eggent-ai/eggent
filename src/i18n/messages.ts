@@ -18,6 +18,8 @@ const enMessages = {
   "login.hidePassword": "Hide",
   "login.noReset": "There is no password reset here. On a self-hosted workspace it is changed on the server; on a hosted one, support can help.",
   "login.sso": "Sign in with your organization account",
+  "skills.company.locked": "“{skill}” comes from your organization and is kept in step by it, so it cannot be changed or removed here.",
+  "skills.company.badge": "From your organization",
   "login.ssoOr": "or with a login and password",
   "login.ssoOnly": "Your organization signs people in with its own accounts. If you cannot get in, ask its administrator.",
   "login.forgotPassword": "Forgot your password?",
