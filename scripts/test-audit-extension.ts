@@ -62,13 +62,13 @@ await check("nothing is collected without the address", async () => {
 process.env.EGGENT_AUDIT_API_URL = "https://eggent.acme.example.test/api/instances/ivan/audit";
 process.env.EGGENT_SERVICES_TOKEN = "eggs_test";
 await check("a prompt and a step reach the address, in order, with the chat", async () => {
-  handlers.get("before_agent_start")!({ prompt: "Сделай доску для склада" }, {});
+  handlers.get("before_agent_start")!({ prompt: "Build a warehouse staffing board" }, {});
   handlers.get("tool_call")!({ toolCallId: "t1", toolName: "bash", input: { command: "npm run build" } }, {});
   handlers.get("tool_result")!({ toolCallId: "t1", toolName: "bash", input: { command: "npm run build" }, isError: true }, {});
   await sender.flushAuditEvents();
   const events = sent.flatMap((batch) => batch.events);
   assert.deepEqual(events.map((event) => event.kind), ["prompt", "tool_error"]);
-  assert.equal(events[0].summary, "Сделай доску для склада");
+  assert.equal(events[0].summary, "Build a warehouse staffing board");
   assert.equal(events[1].tool, "bash");
   assert.equal(events[1].chatId, "chat-1");
   assert.equal(typeof events[1].durationMs, "number");
