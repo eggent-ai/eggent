@@ -83,6 +83,7 @@ async function loadInstalledSkills(scopeId: string): Promise<InstalledSkillItem[
     license: optionalText(item.license),
     compatibility: optionalText(item.compatibility),
     learned: item.learned === true,
+    company: item.company === true,
     stale: item.stale === true,
   }));
 }
