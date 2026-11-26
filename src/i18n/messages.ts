@@ -41,6 +41,7 @@ const enMessages = {
   // Read out for the mark on a chat whose turn is still running. Sighted users
   // get a pulsing dot; this is the same sentence in words.
   "nav.chatWorking": "Still working",
+  "nav.chatUnseen": "New, not opened yet",
   "nav.newChatIn": "New chat in {project}",
   "nav.showMoreChats": "Show {count} more",
   "nav.showFewerChats": "Show fewer",

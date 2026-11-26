@@ -35,6 +35,7 @@ import { useEmailStatus } from "@/components/email/use-email-status";
 import { chatPath, DASHBOARD_CHAT_ROOT, isReservedDashboardSegment } from "@/lib/dashboard-routes";
 import { useBackgroundSync } from "@/hooks/use-background-sync";
 import { useActiveRuns } from "@/hooks/use-active-runs";
+import { chatUnseen, markChatSeen, useChatSeen } from "@/lib/chat-seen";
 import { useRemoteStatus } from "@/hooks/use-remote-status";
 import { useI18n } from "@/i18n/provider";
 import { useArrivals } from "@/hooks/use-arrivals";
@@ -143,6 +144,15 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     topics: ["chat", "projects", "global"],
   });
   const activeRuns = useActiveRuns();
+  // Chats that changed since the person last had them open here (a turn nobody watched).
+  const seen = useChatSeen();
+  const openChatRow = onChatScreen && activeChatId ? chats.find((chat) => chat.id === activeChatId) : undefined;
+  const openChatUpdated = openChatRow?.updatedAt;
+  useEffect(() => {
+    if (!onChatScreen || !activeChatId) return;
+    // While it is open, everything that arrives in it is seen.
+    markChatSeen(activeChatId, Math.max(Date.now(), Date.parse(openChatUpdated ?? "") || 0));
+  }, [onChatScreen, activeChatId, openChatUpdated]);
   const remote = useRemoteStatus(chatsTick);
   // Whether a chat's home is the other side of the pair, from where this list is read.
   const isOtherSide = (home: string | undefined) => Boolean(home && remote.status?.enabled && home !== remote.status.node);
@@ -384,6 +394,16 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             data-eggent-live
             role="status"
             aria-label={t("nav.chatWorking")}
+            className="bg-primary size-2 rounded-full"
+          />
+        </SidebarMenuBadge>
+      ) : !(onChatScreen && activeChatId === chat.id) && chatUnseen(seen, chat.id, chat.updatedAt) ? (
+        // It ran while nobody watched: a steady mark until the person opens it.
+        <SidebarMenuBadge className="top-1.5 transition-opacity group-hover/menu-item:opacity-0 group-focus-within/menu-item:opacity-0">
+          <span
+            data-eggent-unseen
+            role="status"
+            aria-label={t("nav.chatUnseen")}
             className="bg-primary size-2 rounded-full"
           />
         </SidebarMenuBadge>
