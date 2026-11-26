@@ -63,12 +63,18 @@ export function McpAppSurface({ app, place, onClose }: { app: McpAppRef; place: 
       return "inline";
     }
     if (mode === "fullscreen") {
+      // From the chat, a view's "open it big" opens beside the chat where there is room for both (it reads
+      // as full size there); the card stays in the chat. On a phone it takes the whole screen.
+      if (place === "inline" && window.matchMedia("(min-width: 768px)").matches) {
+        openBeside(app);
+        return "inline";
+      }
       setFullscreen(app.viewId);
       return "fullscreen";
     }
     setFullscreen(null);
     return "inline";
-  }, [app.viewId, closeBeside, place, setFullscreen]);
+  }, [app, closeBeside, openBeside, place, setFullscreen]);
 
   const restart = () => {
     setBroken(null);
