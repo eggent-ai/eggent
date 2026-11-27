@@ -62,9 +62,11 @@ export function McpAppFrame({
   const asked = useMemo(() => requestedPermissions(payload.meta), [payload.meta]);
   const missing = asked.filter((name) => !granted.includes(name));
   const allow = allowAttribute(asked, granted);
-  // The frame is made again when what it may do changes: `allow` is read only when it loads.
+  // The frame is made again when what it may do changes (`allow` is read only when it loads) and
+  // when its address does (a reload mints a new sandbox token): a frame that navigates under the
+  // same bridge says "ready" twice, which the bridge must treat as broken.
   // Going full screen keeps it (the card is laid over the page, the frame stays where it is).
-  const frameKey = `${view.viewId}:${allow}`;
+  const frameKey = `${view.viewId}:${allow}:${payload.sandboxUrl}`;
 
   const dimensions = useCallback((): Record<string, number> => {
     const width = Math.round(wrapRef.current?.clientWidth ?? 0);
