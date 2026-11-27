@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import type { McpAppRef, McpAppViewPayload } from "@/lib/mcp-apps/types";
+import type { McpAppRef, McpAppViewPayload, McpAppViewPayloadMeta } from "@/lib/mcp-apps/types";
 
 /**
  * Where each view of the chat is drawn - in its card, beside the chat, or full
@@ -36,6 +36,21 @@ export const useMcpApps = create<McpAppsState>((set) => ({
 
 type Loaded = { payload: McpAppViewPayload } | { error: string; status?: number };
 const payloads = new Map<string, Promise<Loaded>>();
+const pages = new Map<string, Promise<string>>();
+
+/** A view's page by its hash: one download for every view of the same page (the browser keeps it too). */
+function loadPage(sha: string): Promise<string> {
+  let page = pages.get(sha);
+  if (!page) {
+    page = fetch(`/api/mcp-apps/resources/${encodeURIComponent(sha)}`).then(async (response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return ((await response.json()) as { html: string }).html;
+    });
+    page.catch(() => pages.delete(sha));
+    pages.set(sha, page);
+  }
+  return page;
+}
 
 /** A view's payload, asked for once per page (a reload asks again: the sandbox key expires). */
 export function loadViewPayload(viewId: string, fresh = false): Promise<Loaded> {
@@ -43,9 +58,11 @@ export function loadViewPayload(viewId: string, fresh = false): Promise<Loaded> 
   let loaded = payloads.get(viewId);
   if (!loaded) {
     loaded = fetch(`/api/mcp-apps/views/${encodeURIComponent(viewId)}`, { cache: "no-store" })
-      .then(async (response) => {
+      .then(async (response): Promise<Loaded> => {
         if (!response.ok) return { error: `HTTP ${response.status}`, status: response.status };
-        return { payload: (await response.json()) as McpAppViewPayload };
+        const meta = (await response.json()) as McpAppViewPayloadMeta;
+        const { resource, ...rest } = meta;
+        return { payload: { ...rest, html: await loadPage(resource) } };
       })
       .catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }));
     loaded.then((value) => {

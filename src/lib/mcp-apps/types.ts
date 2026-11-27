@@ -85,6 +85,9 @@ export interface McpAppResource {
 }
 
 /** What the screen gets for a view. */
+/** What GET /api/mcp-apps/views/<id> answers: the page is fetched apart, by `resource`. */
+export type McpAppViewPayloadMeta = Omit<McpAppViewPayload, "html"> & { resource: string };
+
 export interface McpAppViewPayload {
   view: Omit<McpAppView, "resource">;
   html: string;

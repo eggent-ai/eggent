@@ -2,8 +2,9 @@ import type { NextRequest } from "next/server";
 import { checkTerminalRequest, guardStatus, jsonError } from "@/lib/terminal/guard";
 import { requestedPermissions } from "@/lib/mcp-apps/csp";
 import { sandboxUrl } from "@/lib/mcp-apps/sandbox";
+import { refreshedView } from "@/lib/mcp-apps/refresh";
 import { isAppId, readResource, readView, serverConsent } from "@/lib/mcp-apps/store";
-import type { McpAppView, McpAppViewPayload } from "@/lib/mcp-apps/types";
+import type { McpAppView, McpAppViewPayloadMeta } from "@/lib/mcp-apps/types";
 
 /**
  * Every view route asks what the terminal's routes ask: a signed-in person
@@ -30,7 +31,14 @@ export function chatOrigin(req: NextRequest): string {
   return `${proto.split(",")[0].trim()}://${host.split(",")[0].trim()}`;
 }
 
-export async function viewPayload(view: McpAppView, origin: string): Promise<McpAppViewPayload | null> {
+/**
+ * What the chat needs to draw a view, without the page itself: the HTML is
+ * the same for every call of a server (often megabytes), so the chat fetches
+ * it once by its hash from /api/mcp-apps/resources/<sha> and the browser
+ * keeps it. The view is first brought up to the server's current page.
+ */
+export async function viewPayload(stored: McpAppView, origin: string): Promise<McpAppViewPayloadMeta | null> {
+  const view = await refreshedView(stored);
   const resource = await readResource(view.resource);
   if (!resource) return null;
   const consent = await serverConsent(view.server);
@@ -39,7 +47,7 @@ export async function viewPayload(view: McpAppView, origin: string): Promise<Mcp
   delete rest.resource;
   return {
     view: rest,
-    html: resource.html,
+    resource: view.resource,
     meta: resource.meta,
     sandboxUrl: url,
     separateOrigin,

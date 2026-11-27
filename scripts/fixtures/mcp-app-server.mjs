@@ -11,6 +11,7 @@
  *   <p>_add       view only, changes something (no readOnlyHint)
  *   <p>_secret    model only: the view must never reach it
  */
+import fs from "node:fs";
 import http from "node:http";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -158,7 +159,8 @@ function createServer() {
       contents: [{
         uri: VIEW_URI,
         mimeType: MIME,
-        text: VIEW_HTML,
+        // A test can ship a newer page: FIXTURE_VIEW_EXTRA names a file whose text is added when it exists.
+        text: VIEW_HTML + (process.env.FIXTURE_VIEW_EXTRA && fs.existsSync(process.env.FIXTURE_VIEW_EXTRA) ? fs.readFileSync(process.env.FIXTURE_VIEW_EXTRA, "utf-8") : ""),
         _meta: { ui: { csp: { connectDomains: ["https://api.example.test"], resourceDomains: ["https://cdn.example.test", "https://bad.example.test; script-src *"] }, prefersBorder: true, permissions: { clipboardWrite: {} } } },
       }],
     };

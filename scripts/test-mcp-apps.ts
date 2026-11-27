@@ -56,7 +56,7 @@ delete process.env.EGGENT_MCP_APPS_ORIGIN;
 const callLog = path.join(root, "calls.log");
 fs.writeFileSync(path.join(root, "data", "projects", ".mcp.json"), JSON.stringify({
   mcpServers: {
-    board: { command: process.execPath, args: [fixture], env: { FIXTURE_CALL_LOG: callLog } },
+    board: { command: process.execPath, args: [fixture], env: { FIXTURE_CALL_LOG: callLog, FIXTURE_VIEW_EXTRA: path.join(root, "view-extra.html") } },
     other: { command: process.execPath, args: [fixture], env: { FIXTURE_PREFIX: "other", FIXTURE_CALL_LOG: callLog } },
   },
 }));
@@ -365,6 +365,9 @@ if (!adapterPresent) {
   const rpcRoute = await import("../src/app/api/mcp-apps/rpc/route.ts");
   const viewsRoute = await import("../src/app/api/mcp-apps/views/[id]/route.ts");
   const sandboxRoute = await import("../src/app/api/mcp-apps/sandbox/[token]/route.ts");
+  const resourcesRoute = await import("../src/app/api/mcp-apps/resources/[sha]/route.ts");
+  const { refreshedView } = await import("../src/lib/mcp-apps/refresh.ts");
+  const { readView, readResource } = await import("../src/lib/mcp-apps/store.ts");
   const ORIGIN = "https://workspace.example.test";
   const owner = await createSessionToken("owner@example.test", false);
   const stock = await createSessionToken("admin", true);
@@ -409,6 +412,31 @@ if (!adapterPresent) {
     const bad = await sandboxRoute.GET(new NextRequest(`${ORIGIN}/api/mcp-apps/sandbox/x.y`), { params: Promise.resolve({ token: "x.y" }) });
     assert.equal(bad.status, 403);
     assert.equal((await viewsRoute.GET(request(`/api/mcp-apps/views/${viewId}`, { cookie: null }), { params: Promise.resolve({ id: viewId }) })).status, 401);
+  });
+
+  await check("the payload names the page by hash; the page comes once, kept by the browser, behind the session", async () => {
+    const response = await viewsRoute.GET(request(`/api/mcp-apps/views/${viewId}`), { params: Promise.resolve({ id: viewId }) });
+    const payload = (await response.json()) as { html?: string; resource: string };
+    assert.equal(payload.html, undefined);
+    assert.match(payload.resource, /^[a-f0-9]{64}$/);
+    const page = await resourcesRoute.GET(request(`/api/mcp-apps/resources/${payload.resource}`), { params: Promise.resolve({ sha: payload.resource }) });
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get("cache-control") ?? "", /immutable/);
+    assert.match(page.headers.get("content-type") ?? "", /application\/json/);
+    assert.match(((await page.json()) as { html: string }).html, /board view/);
+    assert.equal((await resourcesRoute.GET(request(`/api/mcp-apps/resources/${payload.resource}`, { cookie: null }), { params: Promise.resolve({ sha: payload.resource }) })).status, 401);
+    assert.equal((await resourcesRoute.GET(request("/api/mcp-apps/resources/x"), { params: Promise.resolve({ sha: "x" }) })).status, 404);
+  });
+
+  await check("a view drawn again moves to the page its server has now", async () => {
+    const before = (await readView(viewId))!;
+    fs.writeFileSync(path.join(root, "view-extra.html"), "<!-- new look -->");
+    const moved = await refreshedView(before, Date.now() + 10 * 60 * 1000);
+    assert.notEqual(moved.resource, before.resource);
+    assert.match((await readResource(moved.resource))!.html, /new look/);
+    assert.equal((await readView(viewId))!.resource, moved.resource);
+    const same = await refreshedView(moved, Date.now() + 20 * 60 * 1000);
+    assert.equal(same.resource, moved.resource);
   });
 
   await check("with a sandbox origin the proxy answers only on the server's own origin", async () => {
