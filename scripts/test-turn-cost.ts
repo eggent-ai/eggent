@@ -174,14 +174,14 @@ await check("no cost and no currency are stored, rather than a zero", async () =
   assert.equal(stats?.costCurrency, undefined);
 });
 
-console.log("a subscription sign-in:");
+console.log("a plan sign-in (OAuth):");
 const { costCurrencyFor } = await import("../src/lib/pi/config-store.ts");
 
 await check("a key priced per token says its currency", async () => {
   assert.equal(await costCurrencyFor(PROVIDER, PRICED), "USD");
 });
 
-await check("a subscription sign-in has no currency, so no cost is shown", async () => {
+await check("a plan sign-in (OAuth) has no currency, so no cost is shown", async () => {
   fs.writeFileSync(path.join(agentDir, "auth.json"), JSON.stringify({ [PROVIDER]: { type: "oauth", access: "a", refresh: "r", expires: Date.now() + 3_600_000 } }, null, 2));
   assert.equal(await costCurrencyFor(PROVIDER, PRICED), undefined);
 });
