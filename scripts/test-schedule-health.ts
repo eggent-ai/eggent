@@ -30,7 +30,7 @@ const health = await import("../src/lib/pi/schedule-health.ts");
 const runState = await import("../src/lib/pi/scheduled-run-state.ts");
 const { judgeRun, healthLimits, recordRunOutcome, readJobHealth, forgetJobHealth, resetScheduleHealth, healthKey } = health;
 
-const limits = { pauseAfterRefused: 3, pauseAfterFailed: 5 };
+const limits = { pauseAfterRefused: 3, pauseAfterFailed: 5, pauseAfterEmpty: 5, pauseAfterUnreached: 3 };
 const at = (minutes: number) => new Date(Date.UTC(2026, 9, 11, 6, minutes));
 
 console.log("What one more run does\n");
@@ -85,6 +85,45 @@ await check("failures take five before the task is paused", () => {
   assert.equal(verdict.delivery, "pause-notice");
 });
 
+await check("a run that found nothing is delivered once, then kept, and the fifth pauses", () => {
+  let verdict = judgeRun(undefined, "empty", { hasReport: true, detail: "Checked 12 sites, nothing new", limits });
+  assert.equal(verdict.delivery, "report");
+  for (let run = 2; run <= 4; run += 1) {
+    verdict = judgeRun(verdict.health, "empty", { hasReport: true, limits });
+    assert.equal(verdict.pause, false, `paused at ${run}`);
+    assert.equal(verdict.delivery, "silent");
+  }
+  verdict = judgeRun(verdict.health, "empty", { hasReport: true, limits });
+  assert.equal(verdict.pause, true);
+  assert.equal(verdict.delivery, "pause-notice");
+  assert.equal(verdict.health.kind, "empty");
+});
+
+await check("a run that could not reach its source pauses at the third", () => {
+  let verdict = judgeRun(undefined, "unreached", { hasReport: true, limits });
+  assert.equal(verdict.delivery, "report");
+  verdict = judgeRun(verdict.health, "unreached", { hasReport: true, limits });
+  assert.equal(verdict.delivery, "silent");
+  verdict = judgeRun(verdict.health, "unreached", { hasReport: true, detail: "The site timed out", limits });
+  assert.equal(verdict.pause, true);
+  assert.equal(verdict.health.detail, "The site timed out");
+});
+
+await check("a run with a result between them starts the count over", () => {
+  let verdict = judgeRun(undefined, "empty", { hasReport: true, limits });
+  verdict = judgeRun(verdict.health, "empty", { hasReport: true, limits });
+  verdict = judgeRun(verdict.health, "ok", { hasReport: true, limits });
+  verdict = judgeRun(verdict.health, "empty", { hasReport: true, limits });
+  assert.equal(verdict.health.streak, 1);
+  assert.equal(verdict.delivery, "report");
+});
+
+await check("the limits for empty and unreached runs come from the environment", () => {
+  const read = healthLimits({ EGGENT_SCHEDULE_PAUSE_AFTER_EMPTY: "8", EGGENT_SCHEDULE_PAUSE_AFTER_UNREACHED: "x" });
+  assert.equal(read.pauseAfterEmpty, 8);
+  assert.equal(read.pauseAfterUnreached, 3);
+});
+
 await check("a different kind of trouble starts its own count", () => {
   let verdict = judgeRun(undefined, "refused", { hasReport: true, limits });
   verdict = judgeRun(verdict.health, "refused", { hasReport: true, limits });
@@ -111,9 +150,9 @@ await check("what went wrong is kept short and on one line", () => {
 });
 
 await check("the limits can be set in the environment, and nonsense falls back", () => {
-  assert.deepEqual(healthLimits({}), { pauseAfterRefused: 3, pauseAfterFailed: 5 });
-  assert.deepEqual(healthLimits({ EGGENT_SCHEDULE_PAUSE_AFTER_REFUSED: "2", EGGENT_SCHEDULE_PAUSE_AFTER_FAILED: "8" }), { pauseAfterRefused: 2, pauseAfterFailed: 8 });
-  assert.deepEqual(healthLimits({ EGGENT_SCHEDULE_PAUSE_AFTER_REFUSED: "0", EGGENT_SCHEDULE_PAUSE_AFTER_FAILED: "many" }), { pauseAfterRefused: 3, pauseAfterFailed: 5 });
+  assert.deepEqual(healthLimits({}), { pauseAfterRefused: 3, pauseAfterFailed: 5, pauseAfterEmpty: 5, pauseAfterUnreached: 3 });
+  assert.deepEqual(healthLimits({ EGGENT_SCHEDULE_PAUSE_AFTER_REFUSED: "2", EGGENT_SCHEDULE_PAUSE_AFTER_FAILED: "8" }), { pauseAfterRefused: 2, pauseAfterFailed: 8, pauseAfterEmpty: 5, pauseAfterUnreached: 3 });
+  assert.deepEqual(healthLimits({ EGGENT_SCHEDULE_PAUSE_AFTER_REFUSED: "0", EGGENT_SCHEDULE_PAUSE_AFTER_FAILED: "many" }), { pauseAfterRefused: 3, pauseAfterFailed: 5, pauseAfterEmpty: 5, pauseAfterUnreached: 3 });
 });
 
 console.log("\nThe record on disk\n");

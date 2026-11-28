@@ -20,6 +20,7 @@ import {
   managedDefaultTextModel,
   managedGatewayBaseUrl,
   readManagedCatalog,
+  readManagedTextCatalog,
   refreshManagedCatalog,
   usableManagedTextModels,
   MANAGED_MODEL_CONTEXT_WINDOW as CATALOG_CONTEXT_WINDOW,
@@ -1268,6 +1269,18 @@ function managedProviderEntry(
         contextWindow: model.contextWindow || MANAGED_MODEL_CONTEXT_WINDOW,
         maxTokens: model.maxTokens || MANAGED_MODEL_MAX_TOKENS,
         ...(model.reasoning ? { reasoning: true } : {}),
+        // The deployment's own price per million, so the runtime can say what
+        // each call cost. Still the gateway's figure, never one of core's.
+        ...(model.price
+          ? {
+              cost: {
+                input: model.price.input,
+                output: model.price.output,
+                cacheRead: model.price.cacheRead,
+                cacheWrite: model.price.cacheWrite,
+              },
+            }
+          : {}),
       }))
     : [{
         id: providerId,
@@ -1389,6 +1402,24 @@ export async function getManagedProviderId(): Promise<string | null> {
 export async function isManagedProviderId(provider?: string | null): Promise<boolean> {
   if (!provider) return false;
   return provider === "eggent-ai" || provider === (await getManagedProviderId());
+}
+
+/**
+ * The currency the runtime's cost figures for this model are in.
+ *
+ * The included models are priced by the deployment in the unit the balance is
+ * counted in; every other provider's prices come from the runtime's own
+ * catalog, which publishes them in dollars. Undefined when this model has no
+ * price at all, so nothing is shown rather than a figure in the wrong unit.
+ */
+export async function costCurrencyFor(provider?: string | null, modelId?: string | null): Promise<string | undefined> {
+  if (!provider) return undefined;
+  if (await isManagedProviderId(provider)) {
+    const catalog = await readManagedTextCatalog().catch(() => [] as ManagedCatalogModel[]);
+    const price = catalog.find((model) => model.id === modelId)?.price;
+    return price ? price.currency || "EUR" : undefined;
+  }
+  return "USD";
 }
 
 export async function disableEggentAiModelLock(

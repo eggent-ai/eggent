@@ -57,6 +57,7 @@ function chunk(delta: Record<string, unknown>, finish: string | null = null, id 
 function reportFor(notification: string): string {
   if (notification.includes("NOTHING-NEW-WRAPPED")) return "**`NO_UPDATE`.**";
   if (notification.includes("NOTHING-NEW") || notification.includes("<result>NO_UPDATE</result>")) return "NO_UPDATE";
+  if (notification.includes("SITE-DOWN")) return "**NOT_DONE:** The odds site timed out, so there is no analysis today.";
   if (notification.includes("NOT-QUITE")) return "NO_UPDATE for the old search; the new one found: flat on Abay 12, 38 000 000.";
   return REPORT;
 }
@@ -564,6 +565,38 @@ await check("with nothing to report, the person is told it did not finish, and w
   assert.ok(text.includes("stopped after 30 turns"), text);
   assert.equal(readJobRecord().enabled, true, "one failure must not pause a task");
 });
+
+console.log("\nA task whose source does not open\n");
+
+// The failure above left one on the count; a good run clears it first.
+await fireRun();
+const beforeUnreached = relayed.length;
+await fireRun("SITE-DOWN");
+
+await check("the first is delivered without the marker", () => {
+  const sent = relayed.slice(beforeUnreached).filter((entry) => entry.path.endsWith("/message"));
+  assert.equal(sent.length, 1, `sent ${sent.length}`);
+  const text = String(sent[0].body.text);
+  assert.ok(text.includes("odds site timed out"), text);
+  assert.ok(!text.includes("NOT_DONE"), text);
+  assert.equal(readJobRecord().enabled, true);
+});
+
+await fireRun("SITE-DOWN", { sends: false });
+await fireRun("SITE-DOWN");
+
+await check("the third pauses the task and asks for another source", () => {
+  const job = readJobRecord();
+  assert.equal(job.enabled, false);
+  assert.equal(job.pausedReason, "unreached");
+  const sent = relayed.slice(beforeUnreached).filter((entry) => entry.path.endsWith("/message"));
+  assert.equal(sent.length, 2, `sent ${sent.length}: the repeat must stay quiet`);
+  const text = String(sent[1].body.text);
+  assert.ok(text.includes("could not do the work"), text);
+  assert.ok(text.includes("another source"), text);
+});
+
+await scheduleHost.managePiSchedules({ action: "update", scope: "current", cwd, jobId: "job-morning", enabled: true });
 
 await fireRun();
 

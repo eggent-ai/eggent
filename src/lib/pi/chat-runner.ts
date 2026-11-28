@@ -4,7 +4,7 @@ import { DEFAULT_CHAT_TITLES } from "@/i18n/vocabulary";
 import { createUIMessageStream } from "ai";
 import type { UIMessage, UIMessageStreamWriter } from "ai";
 import { createEggentPiSession, rebindSessionTurn, releaseSessionTurn } from "@/lib/pi/session";
-import { diagnoseCurrentProvider, getPiModelsState, managedCredentialRecoverable } from "@/lib/pi/config-store";
+import { costCurrencyFor, diagnoseCurrentProvider, getPiModelsState, managedCredentialRecoverable } from "@/lib/pi/config-store";
 import { getServerTranslator } from "@/i18n/server";
 import { learnFromTurn } from "@/lib/learning/review";
 import { cancelPendingInteractionsForRun, listPendingInteractions } from "@/lib/pi/pending-interactions";
@@ -212,7 +212,15 @@ function normalizeUsage(parts: PiRuntimeStats["lastTurn"]): PiRuntimeStats["last
   ) {
     return undefined;
   }
-  return { ...parts, total };
+  const normalized: NonNullable<PiRuntimeStats["lastTurn"]> = { ...parts, total };
+  // A provider with no price reports zero; that is "not known", not "free".
+  if (!(typeof normalized.cost === "number" && normalized.cost > 0)) {
+    delete normalized.cost;
+    delete normalized.cacheWriteCost;
+  } else if (!(typeof normalized.cacheWriteCost === "number" && normalized.cacheWriteCost > 0)) {
+    delete normalized.cacheWriteCost;
+  }
+  return normalized;
 }
 
 function asUsage(value: unknown): PiRuntimeStats["lastTurn"] | undefined {
@@ -224,7 +232,17 @@ function asUsage(value: unknown): PiRuntimeStats["lastTurn"] | undefined {
     cacheRead: numberFromRecord(record, ["cacheRead", "cacheReadInputTokens", "cachedInputTokens", "cache_read_input_tokens"]),
     cacheWrite: numberFromRecord(record, ["cacheWrite", "cacheWriteInputTokens", "cacheCreationInputTokens", "cache_creation_input_tokens"]),
     total: numberFromRecord(record, ["total", "totalTokens", "total_tokens"]),
+    ...costOfUsage(record.cost),
   });
+}
+
+/** The runtime's own pricing of a call: `usage.cost` with a total and the cache-write part. */
+function costOfUsage(value: unknown): { cost?: number; cacheWriteCost?: number } {
+  const record = asRecord(value);
+  if (!record) return {};
+  const total = typeof record.total === "number" && Number.isFinite(record.total) ? record.total : undefined;
+  const cacheWrite = typeof record.cacheWrite === "number" && Number.isFinite(record.cacheWrite) ? record.cacheWrite : undefined;
+  return { ...(total !== undefined ? { cost: total } : {}), ...(cacheWrite !== undefined ? { cacheWriteCost: cacheWrite } : {}) };
 }
 
 function formatTokenCount(value?: number): string {
@@ -251,6 +269,8 @@ function addUsage(
     cacheRead: sum("cacheRead"),
     cacheWrite: sum("cacheWrite"),
     total: sum("total"),
+    cost: sum("cost"),
+    cacheWriteCost: sum("cacheWriteCost"),
   });
 }
 
@@ -271,7 +291,22 @@ function subtractUsage(
     cacheRead: diff("cacheRead"),
     cacheWrite: diff("cacheWrite"),
     total: diff("total"),
+    cost: diff("cost"),
+    cacheWriteCost: diff("cacheWriteCost"),
   });
+}
+
+/**
+ * The currency of each live session's cost figures, set once when its turn
+ * starts. Building the stats is synchronous and happens on every call, while
+ * telling which provider is the included one needs a lookup.
+ */
+const costCurrencies = new WeakMap<object, string>();
+
+async function rememberCostCurrency(session: { model?: { provider?: string; id?: string } }): Promise<void> {
+  const currency = await costCurrencyFor(session.model?.provider, session.model?.id).catch(() => undefined);
+  if (currency) costCurrencies.set(session, currency);
+  else costCurrencies.delete(session);
 }
 
 function getSessionTokenUsage(session: {
@@ -318,7 +353,9 @@ function buildPiRuntimeStats(session: {
     }
   }
 
+  const costCurrency = lastTurn?.cost ? costCurrencies.get(session) : undefined;
   return {
+    ...(costCurrency ? { costCurrency } : {}),
     model: session.model
       ? {
           provider: session.model.provider,
@@ -1290,6 +1327,7 @@ async function runPiAgentTextTurn(options: PiAgentTextOptions, scope: TurnSetupS
   let providerFailure: ProviderFailure | null = null;
   let lastCall: LastCall | null = null;
   const baselineUsage = getSessionTokenUsage(session);
+  await rememberCostCurrency(session);
   const tools = new Map<string, PiToolRecord>();
   const timelineParts: TurnTimelinePart[] = [];
   let mcpOAuthPending = false;
@@ -1913,6 +1951,7 @@ export function createPiChatUIMessageStream(options: PiChatRunOptions) {
       let providerFailure: ProviderFailure | null = null;
       let lastCall: LastCall | null = null;
       const baselineUsage = getSessionTokenUsage(session);
+      await rememberCostCurrency(session);
       const tools = new Map<string, PiToolRecord>();
       const timelineParts: TurnTimelinePart[] = [];
       let mcpOAuthPending = false;

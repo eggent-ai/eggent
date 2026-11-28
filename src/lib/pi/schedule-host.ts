@@ -10,7 +10,7 @@ import type { Chat, ChatMessage } from "@/lib/types";
 import { afterTelegramDelivery, deliverChatToTelegram } from "@/lib/telegram/conversation";
 import { takeHelperDeliveries, type HelperDelivery } from "@/lib/pi/helper-deliveries";
 import { getActiveRun } from "@/lib/pi/active-runs";
-import { detectSchedule, isQuietRunReply, raiseScheduledTurns, withScheduleExecutionDirective } from "@/lib/pi/schedule-policy";
+import { detectSchedule, isQuietRunReply, raiseScheduledTurns, readRunMarker, withScheduleExecutionDirective, type RunMarkerKind } from "@/lib/pi/schedule-policy";
 import { piScheduleStorePath } from "@/lib/pi/session-lifecycle";
 import { subagentMonitorFor } from "@/lib/pi/subagents";
 import { describeProviderFailure, redactSecrets } from "@/lib/pi/provider-failure";
@@ -45,7 +45,7 @@ type ScheduleJobRecord = {
   runCount?: number;
   /** Who switched it off: "eggent" after runs that could not be carried out, "user" when asked to. */
   pausedBy?: "eggent" | "user";
-  pausedReason?: "refused" | "failed";
+  pausedReason?: "refused" | "failed" | "empty" | "unreached";
   pausedAt?: string;
   /** What the last run said was wrong, as the person was told. */
   pausedDetail?: string;
@@ -455,15 +455,20 @@ async function copyRunIntoChatContext(session: AgentSession, run: ScheduledRun, 
 }
 
 /** What happened to the run, as far as the record is concerned. */
-function classifyRun(run: ScheduledRun): { outcome: RunOutcome; detail?: string } {
+function classifyRun(run: ScheduledRun, marker: { kind: RunMarkerKind | null; text: string }): { outcome: RunOutcome; detail?: string } {
   if (run.refused) return { outcome: "refused", detail: run.refusalText };
   if (run.failure) return { outcome: "failed", detail: run.failure };
   // "stopped" is somebody stopping the helper, not the task failing.
   if (run.childStatus === "error" || run.childStatus === "aborted") {
     return { outcome: "failed", detail: run.childError };
   }
+  // The run ended normally, and its report says it has no result.
+  if (marker.kind) return { outcome: marker.kind, detail: marker.text || undefined };
   return { outcome: "ok" };
 }
+
+/** Why Eggent paused a task; kept on the task as pausedReason. */
+type PauseReason = Exclude<RunOutcome, "ok">;
 
 interface RunReview {
   delivery: RunDelivery;
@@ -480,8 +485,13 @@ interface RunReview {
  * and when it is clear the next one will fail the same way the task is paused
  * and the person is told so, once.
  */
-async function reviewFinishedRun(session: AgentSession, run: ScheduledRun, hasReport: boolean): Promise<RunReview> {
-  const { outcome, detail } = classifyRun(run);
+async function reviewFinishedRun(
+  session: AgentSession,
+  run: ScheduledRun,
+  hasReport: boolean,
+  marker: { kind: RunMarkerKind | null; text: string }
+): Promise<RunReview> {
+  const { outcome, detail } = classifyRun(run, marker);
   const job = await jobOf(session, run).catch(() => null);
   // Without the task's id there is nothing to count against.
   if (!job?.id) return { delivery: "report" };
@@ -498,15 +508,18 @@ async function reviewFinishedRun(session: AgentSession, run: ScheduledRun, hasRe
     return { delivery: "notice", notice: [t("schedules.run.failed", { job: job.name }), shown].filter(Boolean).join("\n\n") };
   }
 
-  const reason = outcome === "refused" ? "refused" : "failed";
+  const reason: PauseReason = outcome === "ok" ? "failed" : outcome;
   // Not claimed unless it happened: a task that could not be switched off goes on reporting as before.
   if (!(await pauseJob(session, job.id, reason, shown))) return { delivery: "report" };
+  // A task that found nothing or could not reach its source is not broken:
+  // what it looks for or where it looks needs changing, and that is the question.
+  const changeable = reason === "empty" || reason === "unreached";
   return {
     delivery: "pause-notice",
     notice: [
-      t(reason === "refused" ? "schedules.paused.refused" : "schedules.paused.failed", { job: job.name, count: verdict.health.streak }),
+      t(`schedules.paused.${reason}`, { job: job.name, count: verdict.health.streak }),
       shown,
-      t("schedules.paused.resume"),
+      t(changeable ? `schedules.paused.change.${reason}` : "schedules.paused.resume"),
     ].filter(Boolean).join("\n\n"),
   };
 }
@@ -536,8 +549,11 @@ async function finishScheduledRun(
   tools: ToolRecord[]
 ) {
   const completedTools = tools.filter((tool) => tool.status !== "running");
+  // A report that says it has no result carries a marker; the person reads only the words after it.
+  const marker = readRunMarker(assistantText);
+  if (marker.kind) assistantText = marker.text;
   const hasReport = Boolean(assistantText.trim()) || completedTools.length > 0;
-  const review = await reviewFinishedRun(session, run, hasReport).catch((error): RunReview => {
+  const review = await reviewFinishedRun(session, run, hasReport, marker).catch((error): RunReview => {
     console.warn("Could not review the scheduled run:", error);
     return { delivery: "report" };
   });
@@ -631,7 +647,7 @@ async function finishScheduledRun(
 async function pauseJob(
   session: AgentSession,
   jobId: string,
-  reason: "refused" | "failed",
+  reason: PauseReason,
   detail?: string
 ): Promise<boolean> {
   const outcome = await mutateScheduleStore(scheduleStorePath(session), (data) => {

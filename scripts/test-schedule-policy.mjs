@@ -8,6 +8,7 @@ import {
   isScheduleStorePath,
   MIN_SCHEDULED_TURNS,
   QUIET_RUN_REPLY,
+  readRunMarker,
   SCHEDULE_EXECUTION_MARKER,
   SCHEDULED_REPORT_GUIDANCE,
   withEggentScheduleManagement,
@@ -207,5 +208,14 @@ for (const reply of ["", "no_update", "NO_UPDATE: one new listing", "Nothing new
   assert.equal(isQuietRunReply(reply), false, JSON.stringify(reply));
 }
 assert.match(SCHEDULED_REPORT_GUIDANCE, /exactly NO_UPDATE/);
+
+// A report that has no result says so with a marker, read off and not shown.
+assert.deepEqual(readRunMarker("NOTHING_FOUND: Checked 12 sites, no new tenders."), { kind: "empty", text: "Checked 12 sites, no new tenders." });
+assert.deepEqual(readRunMarker("**NOT_DONE:** The site timed out."), { kind: "unreached", text: "The site timed out." });
+assert.deepEqual(readRunMarker("  `NOT_DONE`: no access"), { kind: "unreached", text: "no access" });
+assert.equal(readRunMarker("Here is today's brief: NOTHING_FOUND appears in a quote").kind, null);
+assert.equal(readRunMarker("Morning brief\n1. ...").kind, null);
+assert.match(SCHEDULED_REPORT_GUIDANCE, /NOTHING_FOUND:/);
+assert.match(SCHEDULED_REPORT_GUIDANCE, /NOT_DONE:/);
 
 console.log("schedule policy tests passed");

@@ -26,7 +26,7 @@ type PiScheduledSubagent = {
   nextRun?: string;
   runCount?: number;
   pausedBy?: "eggent" | "user";
-  pausedReason?: "refused" | "failed";
+  pausedReason?: "refused" | "failed" | "empty" | "unreached";
   pausedAt?: string;
   pausedDetail?: string;
 };

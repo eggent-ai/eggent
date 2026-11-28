@@ -22,6 +22,7 @@ import { EmailApprovalCard } from "@/components/email/email-approval-card";
 import { emailApprovalFromToolOutput, type EmailApprovalCard as EmailApproval } from "@/lib/email/approval-card";
 import type { EmailReplyNotice } from "@/lib/email/types";
 import { FilesProduced } from "./files-produced";
+import { TurnCost, turnStatsOf } from "./turn-cost";
 import { McpAppCard } from "@/components/mcp-apps/mcp-app-card";
 import type { McpAppRef } from "@/lib/mcp-apps/types";
 import { GoogleConnectCard } from "@/components/google-connect-card";
@@ -454,6 +455,8 @@ export function MessageBubble({ message, shellScope }: MessageBubbleProps) {
   const mcpApps = mcpAppsOf(message.parts);
   const googleConnect = googleLinkOf(message.parts, connectUrlFromToolOutput);
   const googlePick = googleLinkOf(message.parts, pickUrlFromToolOutput);
+  // Only under a finished answer: the scope is withheld from the one still streaming.
+  const turnStats = shellScope ? turnStatsOf(message.parts) : null;
 
   return (
     <div className="flex items-start gap-3 py-2" data-message-role="assistant">
@@ -469,6 +472,7 @@ export function MessageBubble({ message, shellScope }: MessageBubbleProps) {
         {renderedParts}
         {mcpApps.map((app) => <McpAppCard key={app.viewId} app={app} />)}
         {producedFiles.length > 0 ? <FilesProduced groups={producedFiles} /> : null}
+        {turnStats ? <TurnCost stats={turnStats} /> : null}
         {learned ? <LearnedNote notice={learned} /> : null}
         {emailApprovals.map((card) => <EmailApprovalCard key={card.url} card={card} />)}
         {emailReplies.length ? <EmailReplyNote replies={emailReplies} /> : null}

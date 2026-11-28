@@ -149,6 +149,30 @@ export function isQuietRunReply(text: string): boolean {
 }
 
 /**
+ * How the report of a scheduled run says it has no result, so the host can
+ * count it. A task that found nothing five times running, or could not reach
+ * its source three times running, is paused and the person is asked what to
+ * change: one workspace's daily analysis failed to open its site eleven days
+ * in a row and reported so every morning, paid for each time.
+ */
+export const RUN_MARKER_EMPTY = "NOTHING_FOUND:";
+export const RUN_MARKER_UNREACHED = "NOT_DONE:";
+
+export type RunMarkerKind = "empty" | "unreached";
+
+/**
+ * Read a marker off the start of a report and return the words after it. The
+ * markdown a model wraps a marker in (bold, backticks) is not part of it. A
+ * report without one is returned as it is.
+ */
+export function readRunMarker(text: string): { kind: RunMarkerKind | null; text: string } {
+  const match = /^\s*(?:\*\*|__|`)?\s*(NOTHING_FOUND|NOT_DONE)\s*:?\s*(?:\*\*|__|`)?\s*:?\s*/.exec(text);
+  if (!match) return { kind: null, text };
+  const rest = text.slice(match[0].length).trim();
+  return { kind: match[1] === "NOTHING_FOUND" ? "empty" : "unreached", text: rest };
+}
+
+/**
  * What the report of a scheduled run is told about its reply.
  *
  * The report turn is the owner session answering the helper's notification,
@@ -161,7 +185,9 @@ export const SCHEDULED_REPORT_GUIDANCE = [
   "Nobody is in this turn. Your reply is sent to the person as this run's message, for example in Telegram.",
   "If the run produced what the task asked for (a brief, a summary, a list, a draft), your reply is that result itself, complete and unchanged; fetch it with get_subagent_result first if it is not shown in full. Do not describe the run, and do not comment on how many items it found.",
   `If the run's result is exactly ${QUIET_RUN_REPLY}, there is nothing new this time: reply with ${QUIET_RUN_REPLY} alone, and nothing is sent to the person.`,
-  "Only if the run produced nothing usable, say in one or two plain sentences what did not work.",
+  `If the run worked but found nothing that meets the task's conditions this time, start your reply with ${RUN_MARKER_EMPTY} and then say in one plain sentence what was checked and that nothing matched.`,
+  `If the run could not do the task at all (a source did not open, an error, missing access), start your reply with ${RUN_MARKER_UNREACHED} and then say in one or two plain sentences what did not work.`,
+  "Write the sentence after the marker in the language the task is written in.",
 ].join("\n");
 
 type ContextMessage = { role?: unknown; customType?: unknown; content?: unknown; details?: unknown };

@@ -111,7 +111,13 @@ export interface PiRuntimeStats {
     cacheRead?: number;
     cacheWrite?: number;
     total?: number;
+    /** What the calls of this turn cost, in `costCurrency`, as the runtime priced them. */
+    cost?: number;
+    /** The part of `cost` spent writing the conversation into the provider's cache. */
+    cacheWriteCost?: number;
   };
+  /** The unit of `lastTurn.cost`: the balance's currency for the included models, dollars for the rest. */
+  costCurrency?: string;
   session?: {
     input?: number;
     output?: number;

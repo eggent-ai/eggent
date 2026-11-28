@@ -24,10 +24,17 @@ import path from "path";
  * of counters in each.
  */
 
-export type RunOutcome = "ok" | "refused" | "failed";
+/**
+ * "empty": the run worked and found nothing the task asked for. "unreached":
+ * the run could not do the work - the source did not open, access was missing.
+ * Both are the report turn's own verdict (see readRunMarker), and both are
+ * paid for: a task that finds nothing day after day, or keeps knocking on a
+ * site that does not answer, spends the balance for no result.
+ */
+export type RunOutcome = "ok" | "refused" | "failed" | "empty" | "unreached";
 
 export interface JobHealth {
-  kind: "refused" | "failed" | null;
+  kind: Exclude<RunOutcome, "ok"> | null;
   /** Consecutive runs of this kind, counting the latest. */
   streak: number;
   lastAt: string;
@@ -37,6 +44,8 @@ export interface JobHealth {
 export interface HealthLimits {
   pauseAfterRefused: number;
   pauseAfterFailed: number;
+  pauseAfterEmpty: number;
+  pauseAfterUnreached: number;
 }
 
 /** What the person is told about this run. */
@@ -56,7 +65,7 @@ export interface RunVerdict {
   delivery: RunDelivery;
 }
 
-const DEFAULT_LIMITS: HealthLimits = { pauseAfterRefused: 3, pauseAfterFailed: 5 };
+const DEFAULT_LIMITS: HealthLimits = { pauseAfterRefused: 3, pauseAfterFailed: 5, pauseAfterEmpty: 5, pauseAfterUnreached: 3 };
 
 function positiveInt(value: string | undefined, fallback: number): number {
   const parsed = Number.parseInt(value ?? "", 10);
@@ -67,6 +76,8 @@ export function healthLimits(env: Record<string, string | undefined> = process.e
   return {
     pauseAfterRefused: positiveInt(env.EGGENT_SCHEDULE_PAUSE_AFTER_REFUSED, DEFAULT_LIMITS.pauseAfterRefused),
     pauseAfterFailed: positiveInt(env.EGGENT_SCHEDULE_PAUSE_AFTER_FAILED, DEFAULT_LIMITS.pauseAfterFailed),
+    pauseAfterEmpty: positiveInt(env.EGGENT_SCHEDULE_PAUSE_AFTER_EMPTY, DEFAULT_LIMITS.pauseAfterEmpty),
+    pauseAfterUnreached: positiveInt(env.EGGENT_SCHEDULE_PAUSE_AFTER_UNREACHED, DEFAULT_LIMITS.pauseAfterUnreached),
   };
 }
 
@@ -92,7 +103,12 @@ export function judgeRun(
   const streak = (previous?.kind === outcome ? previous.streak : 0) + 1;
   const health: JobHealth = { kind: outcome, streak, lastAt: now, ...(clip(options.detail) ? { detail: clip(options.detail) } : {}) };
   const limits = options.limits ?? healthLimits();
-  const limit = outcome === "refused" ? limits.pauseAfterRefused : limits.pauseAfterFailed;
+  const limit = {
+    refused: limits.pauseAfterRefused,
+    failed: limits.pauseAfterFailed,
+    empty: limits.pauseAfterEmpty,
+    unreached: limits.pauseAfterUnreached,
+  }[outcome];
 
   if (streak >= limit) return { health, pause: true, delivery: "pause-notice" };
   // The first of a streak is news. A refused run's report already is the
