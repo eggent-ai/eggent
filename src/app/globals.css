@@ -442,8 +442,13 @@
   from { opacity: 0; transform: translateY(4px); }
   to   { opacity: 1; transform: none; }
 }
+/* `backwards`, not `both`: a finished animation left in effect on transform
+   keeps the element a containing block for fixed descendants in Chrome, and an
+   MCP view going full screen inside the chat landed in the scrolling list
+   instead of over the page. Before it starts it holds the first frame; after it
+   ends the element's own (identical) style takes over. */
 .eggent-surface-in {
-  animation: eggent-surface-in 240ms var(--ease-out) both;
+  animation: eggent-surface-in 240ms var(--ease-out) backwards;
 }
 
 /* An employee's stage coming to the front: the new finding slides in over

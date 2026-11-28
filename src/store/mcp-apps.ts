@@ -30,7 +30,12 @@ export const useMcpApps = create<McpAppsState>((set) => ({
   sender: null,
   openBeside: (ref) => set({ besideViewId: ref.viewId, besideRef: ref, fullscreenViewId: null }),
   closeBeside: () => set({ besideViewId: null, besideRef: null }),
-  setFullscreen: (viewId) => set({ fullscreenViewId: viewId }),
+  // Full screen is drawn by the view's card in the chat. A view beside the chat that goes full screen leaves the
+  // panel first, or the card - a "shown beside" placeholder - would be what covers the page.
+  setFullscreen: (viewId) =>
+    set((state) => (viewId && state.besideViewId === viewId
+      ? { fullscreenViewId: viewId, besideViewId: null, besideRef: null }
+      : { fullscreenViewId: viewId })),
   setSender: (sender) => set({ sender }),
 }));
 

@@ -8,7 +8,8 @@
  * a placeholder here; full screen lays it over everything. The view itself is
  * the server's own page, in a sandbox that cannot reach the workspace.
  */
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { AppWindow, Maximize2, Minimize2, PanelRight, PanelRightClose, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n/provider";
@@ -52,14 +53,28 @@ export function McpAppSurface({ app, place, onClose }: { app: McpAppRef; place: 
   const closeBeside = useMcpApps((state) => state.closeBeside);
   const setFullscreen = useMcpApps((state) => state.setFullscreen);
 
+  // Beside the chat is the view's full-size place (like Claude's side panel, it reports itself as full screen):
+  // asking for full screen there keeps it where it is, asking for inline puts it back in its card. Moving it
+  // over the whole page is the header's button.
   const onDisplayMode = useCallback((mode: DisplayMode): DisplayMode => {
+    if (place === "beside") {
+      if (mode === "fullscreen") return "fullscreen";
+      closeBeside();
+      return "inline";
+    }
     if (mode === "fullscreen") {
+      // From the chat, a view's "open it big" opens beside the chat where there is room for both (it reads
+      // as full size there); the card stays in the chat. On a phone it takes the whole screen.
+      if (place === "inline" && window.matchMedia("(min-width: 768px)").matches) {
+        openBeside(app);
+        return "inline";
+      }
       setFullscreen(app.viewId);
       return "fullscreen";
     }
     setFullscreen(null);
     return "inline";
-  }, [app.viewId, setFullscreen]);
+  }, [app, closeBeside, openBeside, place, setFullscreen]);
 
   const restart = () => {
     setBroken(null);
@@ -113,6 +128,49 @@ export function McpAppCard({ app }: { app: McpAppRef }) {
   const closeBeside = useMcpApps((state) => state.closeBeside);
   const border = app.prefersBorder !== false;
 
+  // Full screen takes the card out of the chat's flow. Without something of its
+  // height left behind, the chat got shorter, the scroll position was clamped,
+  // and leaving full screen landed at the top of the chat instead of the card.
+  // The card's height is kept while it is in the chat, a spacer holds it while
+  // it is full screen, and coming back - from full screen or from beside the
+  // chat - brings the card into view.
+  const holderRef = useRef<HTMLDivElement | null>(null);
+  const inlineHeight = useRef(0);
+  const [heldHeight, setHeldHeight] = useState<number | null>(null);
+  const away = fullscreen || beside;
+  const wasAway = useRef(away);
+  useEffect(() => {
+    const holder = holderRef.current;
+    if (!holder || fullscreen) return;
+    const watch = new ResizeObserver(() => {
+      inlineHeight.current = holder.getBoundingClientRect().height;
+    });
+    watch.observe(holder);
+    return () => watch.disconnect();
+  }, [fullscreen]);
+  useLayoutEffect(() => {
+    setHeldHeight(fullscreen ? inlineHeight.current || null : null);
+  }, [fullscreen]);
+  useLayoutEffect(() => {
+    if (wasAway.current && !away) holderRef.current?.scrollIntoView({ block: "nearest" });
+    wasAway.current = away;
+  }, [away]);
+
+  // Full screen is `position: fixed` on the card where it stands, so the frame
+  // is kept. An ancestor with a transform, filter or containment would trap it
+  // inside the chat's scrolling list instead; if the card does not cover the
+  // viewport once laid out, it is moved to the page's body (a new frame).
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const [portal, setPortal] = useState(false);
+  useLayoutEffect(() => {
+    if (!fullscreen) {
+      setPortal(false);
+      return;
+    }
+    const box = sectionRef.current?.getBoundingClientRect();
+    if (box && (Math.abs(box.top) > 1 || Math.abs(box.left) > 1 || Math.abs(box.width - window.innerWidth) > 1)) setPortal(true);
+  }, [fullscreen]);
+
   useEffect(() => {
     if (!fullscreen) return;
     const onKey = (event: KeyboardEvent) => {
@@ -122,8 +180,9 @@ export function McpAppCard({ app }: { app: McpAppRef }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [fullscreen, setFullscreen]);
 
-  return (
+  const section = (
     <section
+      ref={sectionRef}
       aria-label={t("mcpApp.card.label", { server: app.server })}
       {...(fullscreen ? { role: "dialog", "aria-modal": true } : {})}
       className={
@@ -146,5 +205,10 @@ export function McpAppCard({ app }: { app: McpAppRef }) {
         <McpAppSurface app={app} place={fullscreen ? "fullscreen" : "inline"} />
       )}
     </section>
+  );
+  return (
+    <div ref={holderRef} style={heldHeight ? { minHeight: heldHeight } : undefined} data-mcp-app-holder={app.viewId}>
+      {fullscreen && portal ? createPortal(section, document.body) : section}
+    </div>
   );
 }
