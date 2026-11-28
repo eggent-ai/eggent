@@ -37,6 +37,8 @@ interface InstalledSkillItem {
   compatibility?: string;
   /** Written by the agent itself. */
   learned?: boolean;
+  /** Given by the organization: shown as such, never offered for deletion. */
+  company?: boolean;
   /** Written by the agent and unused for a long time. */
   stale?: boolean;
 }
@@ -81,6 +83,7 @@ async function loadInstalledSkills(scopeId: string): Promise<InstalledSkillItem[
     license: optionalText(item.license),
     compatibility: optionalText(item.compatibility),
     learned: item.learned === true,
+    company: item.company === true,
     stale: item.stale === true,
   }));
 }
@@ -274,6 +277,7 @@ export default function SkillsPage() {
                       {skill.description || t("skills.noDescription")}
                     </p>
                     <div className="mt-2 flex flex-wrap gap-2 text-xs text-muted-foreground">
+                      {skill.company ? <Badge variant="secondary">{t("skills.company.badge")}</Badge> : null}
                       {skill.learned ? <Badge variant="secondary">{t("skills.learnedBadge")}</Badge> : null}
                       {skill.stale ? <Badge variant="outline">{t("skills.staleBadge")}</Badge> : null}
                       {skill.license ? (
@@ -285,7 +289,7 @@ export default function SkillsPage() {
                     </div>
                   </div>
                 </button>
-                <Button
+                {skill.company ? null : <Button
                   type="button"
                   variant="ghost"
                   size="icon"
@@ -296,7 +300,7 @@ export default function SkillsPage() {
                   onClick={() => handleDelete(skill)}
                 >
                   {deletingSkill === skill.name ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-                </Button>
+                </Button>}
               </div>
             ))}
           </div>

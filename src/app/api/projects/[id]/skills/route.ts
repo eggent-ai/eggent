@@ -26,7 +26,10 @@ export async function GET(
   try {
     const skills = await loadProjectSkills(id);
     // Which of them the agent wrote itself, and which it has stopped using.
-    const learned = new Set((await loadProjectSkillsMetadata(id)).filter((skill) => skill.learned).map((skill) => skill.name));
+    const metadata = await loadProjectSkillsMetadata(id);
+    const learned = new Set(metadata.filter((skill) => skill.learned).map((skill) => skill.name));
+    // Given by the organization: shown as such, and no delete offered.
+    const company = new Set(metadata.filter((skill) => skill.company).map((skill) => skill.name));
     const stale = new Set(
       learned.size > 0 && isOrchestratorScope(id)
         ? (await learnedSkillsView()).skills.filter((skill) => skill.state === "stale").map((skill) => skill.name)
@@ -40,6 +43,7 @@ export async function GET(
         license: skill.license,
         compatibility: skill.compatibility,
         ...(learned.has(skill.name) ? { learned: true } : {}),
+        ...(company.has(skill.name) ? { company: true } : {}),
         ...(stale.has(skill.name) ? { stale: true } : {}),
       }))
     );
@@ -82,6 +86,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   if (!result.success) {
     if (result.code === "invalid-name") return refuse(400, "invalidName", t("skills.delete.error.invalidName", { name: name.slice(0, 80) }));
     if (result.code === "not-found") return refuse(404, "notFound", t("skills.delete.error.notFound", { skill: name.slice(0, 80) }));
+    if (result.code === "company") return refuse(403, "company", t("skills.company.locked", { skill: name.slice(0, 80) }));
     console.error(`Failed to delete the skill "${name}":`, result.error);
     return refuse(500, "failed", t("skills.delete.error.failed"));
   }

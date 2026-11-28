@@ -7,6 +7,7 @@ import {
   isRequestSecure,
 } from "@/lib/auth/session";
 import { verifyActiveSession } from "@/lib/auth/session-floor";
+import { passwordLoginDisabled, ssoLoginUrl } from "@/lib/auth/sso";
 
 /**
  * Where a lost password is reset, when somebody set one up for this workspace
@@ -30,7 +31,15 @@ export async function GET(req: NextRequest) {
   const session = token ? await verifyActiveSession(token) : null;
   if (!session) {
     const response = NextResponse.json(
-      { authenticated: false, username: null, mustChangeCredentials: false, passwordResetUrl: passwordResetUrl() },
+      {
+        authenticated: false,
+        username: null,
+        mustChangeCredentials: false,
+        passwordResetUrl: passwordResetUrl(),
+        // Signing in through the organization, when whoever hosts this offers it.
+        ssoUrl: ssoLoginUrl(req.nextUrl.searchParams.get("next")),
+        passwordLoginDisabled: passwordLoginDisabled(),
+      },
       { status: 401 }
     );
     if (token) {

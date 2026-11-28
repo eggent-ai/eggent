@@ -22,6 +22,7 @@ import { openChatSessionManager } from "@/lib/pi/session-files";
 import { logExtensionError, ownsScheduleStore, shutdownSessionExtensions } from "@/lib/pi/session-lifecycle";
 import { createSchedulePolicyExtension } from "@/lib/pi/schedule-policy";
 import { createFileVersionsExtension } from "@/lib/files/versions/agent-hooks";
+import { createAuditExtension } from "@/lib/audit/extension";
 import { fileHistoryGuidance } from "@/lib/files/versions/service";
 import { browserGuidance } from "@/lib/browser/guidance";
 import { ensureHelperToolsExtension, withoutHelperTools } from "@/lib/pi/helper-tools";
@@ -183,7 +184,9 @@ function formatProjectSkillsContext(options: {
         : skillFile;
       // The agent's own skills are shared by every project, so one seen from a
       // project says where it comes from.
-      const mark = skill.learned ? " [learned]" : options.inherited?.has(skill) ? " [orchestrator]" : "";
+      // The organization's skills are its rules for this work: marked so the
+      // agent does not offer to change them.
+      const mark = skill.company ? " [company]" : skill.learned ? " [learned]" : options.inherited?.has(skill) ? " [orchestrator]" : "";
       return `| ${skill.name} | ${cwdRelative} | ${skillFile} | ${skill.description}${mark} |`;
     })
     .join("\n");
@@ -837,10 +840,10 @@ export async function createEggentPiSession(options: PiSessionOptions = {}) {
   const orchestratorSkills = bare || publicShare || !projectId
     ? []
     : (await loadProjectSkillsMetadata(GLOBAL_PROJECT_ID)).filter(
-        (skill) => (skill.learned || inheritsOrchestrator)
+        (skill) => (skill.learned || skill.company || inheritsOrchestrator)
           && !ownSkills.some((own) => own.name.toLowerCase() === skill.name.toLowerCase())
       );
-  const inheritedSkills = new Set(orchestratorSkills.filter((skill) => !skill.learned));
+  const inheritedSkills = new Set(orchestratorSkills.filter((skill) => !skill.learned && !skill.company));
   const projectSkills = [...ownSkills, ...orchestratorSkills];
   const projectSkillPaths = projectSkills.map((skill) => path.join(skill.skillDir, "SKILL.md"));
   // Read the scope's own file rather than the session cwd: an orchestrator run
@@ -969,6 +972,9 @@ export async function createEggentPiSession(options: PiSessionOptions = {}) {
         : [createMcpAppsExtension({ chatId: options.chatId, scope: normalizeProjectId(options.projectId) ?? "none" })]),
       // What the agent writes into a file is kept as a version of it (lib/files/versions).
       createFileVersionsExtension({ chatId: options.chatId, runOf: () => turn.runId }),
+      // What the agent was asked and did, sent to whoever hosts this for an
+      // organization (inert without EGGENT_AUDIT_API_URL).
+      createAuditExtension({ chatId: options.chatId }),
     ],
     additionalSkillPaths: projectSkillPaths,
     extensionsOverride: withoutHelperTools,
