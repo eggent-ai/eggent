@@ -8,7 +8,7 @@
 
 <p align="center">
   <strong>Local-first AI workspace for project agents, files, a task board, Telegram, and external API integrations.</strong><br />
-  <strong>Current version: <a href="https://github.com/eggent-ai/eggent/releases/latest">0.8.0</a></strong>
+  <strong>Current version: <a href="https://github.com/eggent-ai/eggent/releases/latest">0.9.0</a></strong>
 </p>
 
 Eggent is a browser-based AI workspace and orchestration layer. It gives you project-scoped agents, persistent files and memory, chat history, pasted image/file context, a task board, Telegram integration, and a simple HTTP API for external systems.
@@ -48,6 +48,7 @@ The user-facing product is Eggent. Internally, Eggent uses an agent runtime and 
 - **Task board** — hand work to the agent as cards; each runs in a chat of its own, can wait for other cards, and is moved by how its run ended.
 - **File history** — every change to a text file or document in a project is kept as a version you can compare and restore, with who made it.
 - **Pages and code** — an HTML file opens as it looks: pick its blocks for the agent, change its words in place, save it as PDF; code opens in an editor.
+- **MCP with views** — connect any MCP server; tools that ship an interactive view draw it in the chat, and OAuth sign-in finishes in the workspace.
 - **External API** — send messages from another service and preserve session/project/chat context between calls.
 - **Telegram bot** — use Eggent from Telegram with formatted responses, voice message transcription, and progress updates during long runs.
 - **Local voice input** — dictate in the Eggent chat UI or send Telegram voice messages; transcription runs locally via whisper.cpp.
