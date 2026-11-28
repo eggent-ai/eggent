@@ -53,7 +53,7 @@ export function McpAppSurface({ app, place, onClose }: { app: McpAppRef; place: 
   const closeBeside = useMcpApps((state) => state.closeBeside);
   const setFullscreen = useMcpApps((state) => state.setFullscreen);
 
-  // Beside the chat is the view's full-size place (like Claude's side panel, it reports itself as full screen):
+  // Beside the chat is the view's full-size place (as hosts with a side panel do, it reports itself as full screen):
   // asking for full screen there keeps it where it is, asking for inline puts it back in its card. Moving it
   // over the whole page is the header's button.
   const onDisplayMode = useCallback((mode: DisplayMode): DisplayMode => {

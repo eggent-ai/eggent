@@ -1419,7 +1419,7 @@ export async function costCurrencyFor(provider?: string | null, modelId?: string
     const price = catalog.find((model) => model.id === modelId)?.price;
     return price ? price.currency || "EUR" : undefined;
   }
-  // A sign-in to a subscription (a ChatGPT or Claude plan, for example) is not
+  // A sign-in to a plan of the provider's own (an OAuth credential) is not
   // charged per token: the runtime still prices the calls at the API's list
   // rates, and showing that figure would tell the person they paid it.
   const stored = await readAuthJson().catch(() => ({} as Record<string, StoredCredentialRecord>));

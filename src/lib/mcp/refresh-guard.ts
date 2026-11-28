@@ -8,8 +8,8 @@ import { createHash } from "node:crypto";
  * interactive views (lib/mcp-apps/connection.ts). They share the token store
  * but not memory, so when the access token expired both refreshed at once with
  * the same refresh token, 23 ms apart. A server that rotates refresh tokens
- * treats the second use as theft and revokes the whole grant (seen with
- * Sendforsign: "Re-authentication required").
+ * treats the second use as theft and revokes the whole grant (seen live:
+ * the server answered "Re-authentication required").
  *
  * Both copies send the refresh through `globalThis.fetch` (the MCP SDK's token
  * request, through the adapter's OAuth fetch, which reads it at call time). So

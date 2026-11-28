@@ -2,7 +2,7 @@
  * Two copies of pi-mcp-adapter in one process - the agent's session and the
  * workspace's own connection for interactive views - must never present one
  * rotating refresh token twice. A server that treats a reused refresh token as
- * theft (Sendforsign does) revokes the whole grant, and the person has to sign
+ * theft (some do) revokes the whole grant, and the person has to sign
  * in again.
  *
  * Real code: two separate copies of the adapter's dist (so two module graphs,
