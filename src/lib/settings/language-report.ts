@@ -1,7 +1,7 @@
 /**
  * Tells the hosting deployment which language the person picked here.
  *
- * A hosted deployment speaks to a workspace from outside it too - its billing
+ * A hosted deployment speaks to a workspace from outside it too - its own
  * page, letters, notices, what the agent is told about the deployment - in the
  * language it recorded when the workspace was made. It sets
  * EGGENT_LANGUAGE_API_URL, and a language saved in Settings is posted there

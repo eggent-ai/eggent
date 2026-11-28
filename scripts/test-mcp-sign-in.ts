@@ -49,15 +49,15 @@ const { mcpSignedIn, mcpSignOut, scopesUsingMcpServer } = await import("../src/l
 const projects = await import("../src/lib/storage/project-store.ts");
 
 await check("a signed-in server reads as signed in, another as not", async () => {
-  signIn(["sendforsign"]);
-  assert.equal(await mcpSignedIn("sendforsign"), true);
+  signIn(["signdesk"]);
+  assert.equal(await mcpSignedIn("signdesk"), true);
   assert.equal(await mcpSignedIn("other"), false);
 });
 
 await check("signing out forgets it, through the adapter's own store with its options", async () => {
-  signIn(["sendforsign", "keep"]);
-  assert.equal(await mcpSignOut("sendforsign"), true);
-  assert.equal(await mcpSignedIn("sendforsign"), false);
+  signIn(["signdesk", "keep"]);
+  assert.equal(await mcpSignOut("signdesk"), true);
+  assert.equal(await mcpSignedIn("signdesk"), false);
   assert.equal(await mcpSignedIn("keep"), true);
 });
 
@@ -75,10 +75,10 @@ await check("no adapter installed: unknown, and signing out says it could not", 
 await check("another scope naming the same server is found, so removing here keeps the sign-in", async () => {
   await projects.createProject({ id: "a", name: "A" } as never);
   await projects.createProject({ id: "b", name: "B" } as never);
-  for (const id of ["a", "b"]) await projects.upsertProjectMcpServer(id, { id: "sendforsign", transport: "http", url: "https://x.example.test/mcp" } as never);
-  assert.deepEqual(await scopesUsingMcpServer("sendforsign", "a"), ["b"]);
-  await projects.deleteProjectMcpServer("b", "sendforsign");
-  assert.deepEqual(await scopesUsingMcpServer("sendforsign", "a"), []);
+  for (const id of ["a", "b"]) await projects.upsertProjectMcpServer(id, { id: "signdesk", transport: "http", url: "https://x.example.test/mcp" } as never);
+  assert.deepEqual(await scopesUsingMcpServer("signdesk", "a"), ["b"]);
+  await projects.deleteProjectMcpServer("b", "signdesk");
+  assert.deepEqual(await scopesUsingMcpServer("signdesk", "a"), []);
 });
 
 console.log(`\n${ran - failed}/${ran} passed`);

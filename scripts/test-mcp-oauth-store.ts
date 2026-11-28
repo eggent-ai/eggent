@@ -122,7 +122,7 @@ reset();
 const { createChat, getChat } = await import("../src/lib/storage/chat-store.ts");
 const projectStore = await import("../src/lib/storage/project-store.ts");
 const { createEggentPiTools } = await import("../src/lib/pi/eggent-tools.ts");
-await projectStore.createProject({ id: "sendforsign", name: "sendforsign" } as never).catch(() => undefined);
+await projectStore.createProject({ id: "signdesk", name: "signdesk" } as never).catch(() => undefined);
 
 async function switchTo(chatId: string, projectId: string, extra: Record<string, unknown> = {}): Promise<string> {
   const { tools } = await createEggentPiTools({ chatId, scopeId: "none", ...extra });
@@ -135,9 +135,9 @@ async function switchTo(chatId: string, projectId: string, extra: Record<string,
 await check("the stored chat moves with the agent into the project", async () => {
   const id = "22222222-2222-4222-8222-222222222222";
   await createChat(id, "t");
-  const answer = await switchTo(id, "sendforsign");
+  const answer = await switchTo(id, "signdesk");
   assert.match(answer, /"success": true/);
-  assert.equal((await getChat(id))?.projectId, "sendforsign");
+  assert.equal((await getChat(id))?.projectId, "signdesk");
 });
 
 await check("and back to the orchestrator with 'none'", async () => {
@@ -157,7 +157,7 @@ await check("an unknown project moves nothing", async () => {
 await check("a visit's chat stays where it is", async () => {
   const id = "44444444-4444-4444-8444-444444444444";
   await createChat(id, "t");
-  await switchTo(id, "sendforsign", { visit: { parentChatId: "x" } });
+  await switchTo(id, "signdesk", { visit: { parentChatId: "x" } });
   assert.equal((await getChat(id))?.projectId ?? null, null);
 });
 

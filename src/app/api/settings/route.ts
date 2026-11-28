@@ -22,7 +22,7 @@ export async function PUT(req: NextRequest) {
     const updated = await saveSettings(sanitized);
     // The file history switch is read from a short cache on every write a tool makes.
     forgetVersionsSwitch();
-    // A hosting deployment speaks to this workspace from outside too (billing,
+    // A hosting deployment speaks to this workspace from outside too (its pages,
     // letters, what the agent is told); it follows a language picked here.
     if (updated.general?.language !== current.general?.language) {
       await reportLanguage(updated.general?.language);
