@@ -37,6 +37,12 @@ export interface ManagedCatalogModel {
   maxTokens?: number;
   input: Array<"text" | "image">;
   reasoning: boolean;
+  /**
+   * The dialect this one model is spoken to in, when the deployment says it
+   * differs from the provider's: a company's own model behind an endpoint that
+   * serves only Chat Completions, beside included models on Responses.
+   */
+  api?: "openai-completions" | "openai-responses";
   default: boolean;
   /** False when the deployment publishes no cached-input rate for this model. */
   cached: boolean;
@@ -177,6 +183,7 @@ export function parseManagedCatalogPayload(payload: unknown): ManagedCatalogMode
       maxTokens: positiveInteger(extra.max_tokens),
       input: inputModalities.length > 0 ? inputModalities : ["text"],
       reasoning: extra.reasoning === true,
+      api: extra.api === "openai-completions" || extra.api === "openai-responses" ? extra.api : undefined,
       default: extra.default === true,
       // Absent means the deployment said nothing, and the safe reading is that
       // there is a cache tier - the same as before this field existed.

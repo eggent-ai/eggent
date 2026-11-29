@@ -1281,6 +1281,8 @@ function managedProviderEntry(
               },
             }
           : {}),
+        // A model the deployment serves in another dialect than the rest.
+        ...(model.api ? { api: model.api } : {}),
       }))
     : [{
         id: providerId,
