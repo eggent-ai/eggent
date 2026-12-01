@@ -61,12 +61,59 @@ type Report = {
   cards: string[];
   tools: string[];
   policy?: unknown;
+  registered: string[][];
+  authorizeHits: number;
+  projectMcp?: unknown;
 };
 
 /** One workspace, one turn or several, then a report on stdout. */
 async function runCase(name: string): Promise<void> {
   const mcpResults: string[] = [];
   let tools: string[] = [];
+  // An MCP server that wants a sign-in: 401 with its resource metadata, an
+  // authorization server that registers clients, and the redirect they asked for.
+  const registered: string[][] = [];
+  let authorizeHits = 0;
+  const oauth = http.createServer((req, res) => {
+    const base = `http://127.0.0.1:${(oauth.address() as { port: number }).port}`;
+    const json = (status: number, value: unknown) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(value));
+    };
+    let body = "";
+    req.on("data", (part) => { body += String(part); });
+    req.on("end", () => {
+      const url = new URL(req.url ?? "/", base);
+      if (url.pathname.startsWith("/.well-known/oauth-protected-resource")) {
+        json(200, { resource: `${base}/mcp`, authorization_servers: [base], bearer_methods_supported: ["header"] });
+      } else if (url.pathname.startsWith("/.well-known/oauth-authorization-server") || url.pathname.startsWith("/.well-known/openid-configuration")) {
+        json(200, {
+          issuer: base,
+          authorization_endpoint: `${base}/authorize`,
+          token_endpoint: `${base}/token`,
+          registration_endpoint: `${base}/register`,
+          response_types_supported: ["code"],
+          grant_types_supported: ["authorization_code", "refresh_token"],
+          code_challenge_methods_supported: ["S256"],
+          token_endpoint_auth_methods_supported: ["none"],
+        });
+      } else if (url.pathname === "/register") {
+        const asked = (JSON.parse(body || "{}") as { redirect_uris?: string[] }).redirect_uris ?? [];
+        registered.push(asked);
+        json(201, { client_id: `client-${registered.length}`, redirect_uris: asked, token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] });
+      } else if (url.pathname === "/authorize") {
+        authorizeHits += 1;
+        res.writeHead(200); res.end("ok");
+      } else if (url.pathname === "/mcp") {
+        res.writeHead(401, { "www-authenticate": `Bearer realm="stub", resource_metadata="${base}/.well-known/oauth-protected-resource"`, "content-type": "application/json" });
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "Sign in" } }));
+      } else {
+        res.writeHead(404); res.end();
+      }
+    });
+  });
+  await new Promise<void>((resolve) => oauth.listen(0, "127.0.0.1", resolve));
+  const oauthUrl = `http://127.0.0.1:${(oauth.address() as { port: number }).port}/mcp`;
   const delayedTurns = new Set<number>();
   // The model asks for the tool until it has been answered, then says what it got.
   const provider = http.createServer((req, res) => {
@@ -108,6 +155,13 @@ async function runCase(name: string): Promise<void> {
         res.write(chunk({}, "tool_calls"));
       };
       const ping = { tool: "stubsrv_ping", args: "{}" };
+      if (text.includes("INSTALL-OAUTH") && answers.length === 0) {
+        call("mcp", { action: "install", url: oauthUrl, server: "oauthsrv", target: "project" });
+      } else if (text.includes("CONNECT-OAUTH") && answers.length === 0) {
+        call("mcp", { connect: "oauthsrv" });
+      } else if (text.includes("CONNECT-OAUTH") && answers.length === 1) {
+        call("mcp", { action: "auth-start", server: "oauthsrv" });
+      } else
       if (text.includes("ADD-THEN-CALL") && answers.length === 0) {
         call("upsert_mcp_server", { project_id: PROJECT, id: "stubsrv", transport: "stdio", command: process.execPath, args: [serverFile], env: { MARK_FILE: markFile } });
       } else if (text.includes("ADD-THEN-CALL") && answers.length === 1) {
@@ -224,6 +278,17 @@ async function runCase(name: string): Promise<void> {
     } as never);
     await session.prompt("CALL-MCP please");
     session.dispose();
+  } else if (name === "trusted-install" || name === "untrusted-install") {
+    // No return address: what stops the adapter's own install is its setting, not our hook.
+    delete process.env.APP_BASE_URL;
+    reply = await turn("INSTALL-OAUTH please");
+  } else if (name === "trusted-install-hosted") {
+    process.env.APP_BASE_URL = "https://ws.example.test";
+    reply = await turn("INSTALL-OAUTH please");
+  } else if (name === "trusted-oauth-return") {
+    process.env.APP_BASE_URL = "https://ws.example.test";
+    await upsertProjectMcpServer(projectId, { id: "oauthsrv", transport: "http", url: oauthUrl } as never);
+    reply = await turn("CONNECT-OAUTH please");
   } else if (name === "trusted-public") {
     await addServer();
     reply = await turn("CALL-MCP please", { publicShare: true, enableEggentTools: false });
@@ -243,6 +308,12 @@ async function runCase(name: string): Promise<void> {
     cards,
     tools,
     policy: fs.existsSync(policyFile) ? JSON.parse(fs.readFileSync(policyFile, "utf-8")) : undefined,
+    registered,
+    authorizeHits,
+    projectMcp: (() => {
+      const file = path.join(projects, projectId, ".mcp.json");
+      return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf-8")) : undefined;
+    })(),
   };
   process.stdout.write(`\nREPORT${JSON.stringify(report)}\n`);
   process.exit(0);
@@ -328,6 +399,38 @@ if (onlyCase) {
   check("in the web the person is asked, and a yes works", "untrusted-web-yes", (report) => {
     assert.ok(report.cards.some((title) => title.startsWith("Allow project MCP server")), `cards: ${report.cards.join(",")}`);
     assert.equal(report.called, 1);
+  });
+
+  console.log("\nAdding a server that wants a sign-in: one way in, and the sign-in comes back to the workspace\n");
+  const OUR_CALLBACK = "https://ws.example.test/api/mcp/oauth/callback";
+  const hasServer = (report: Report, id: string) =>
+    Boolean((report.projectMcp as { mcpServers?: Record<string, unknown> } | undefined)?.mcpServers?.[id]);
+  check("the adapter's own install is shut by its setting: nothing added, nothing registered", "trusted-install", (report) => {
+    assert.equal((report.policy as { settings?: { allowInstall?: unknown } })?.settings?.allowInstall, false);
+    assert.ok(report.mcpResults.some((result) => result.includes("disabled by configuration")), report.mcpResults.join(" | "));
+    assert.equal(hasServer(report, "oauthsrv"), false);
+    assert.equal(report.registered.length, 0);
+  });
+  check("shut where the workspace is not trusted too", "untrusted-install", (report) => {
+    assert.equal((report.policy as { settings?: { allowInstall?: unknown } })?.settings?.allowInstall, false);
+    assert.equal(hasServer(report, "oauthsrv"), false);
+    assert.equal(report.registered.length, 0);
+  });
+  check("on a hosted workspace the agent is told to add it with upsert_mcp_server", "trusted-install-hosted", (report) => {
+    assert.ok(report.mcpResults.some((result) => result.includes("upsert_mcp_server")), report.mcpResults.join(" | "));
+    assert.equal(report.registered.length, 0);
+  });
+  check("a server added our way registers our callback and hands out a link that returns to the workspace", "trusted-oauth-return", (report) => {
+    const file = (report.projectMcp as { mcpServers: Record<string, { oauth?: { redirectUri?: string } }> }).mcpServers;
+    assert.equal(file.oauthsrv?.oauth?.redirectUri, OUR_CALLBACK);
+    assert.ok(report.registered.length >= 1, "no client registration");
+    for (const uris of report.registered) assert.deepEqual(uris, [OUR_CALLBACK]);
+    const link = report.mcpResults.find((result) => result.includes("/authorize?"));
+    assert.ok(link, `no sign-in link: ${report.mcpResults.join(" | ")}`);
+    const href = link.match(/https?:\/\/[^\s"\\)]+\/authorize\?[^\s"\\)]+/)?.[0];
+    assert.ok(href, link);
+    assert.equal(new URL(href).searchParams.get("redirect_uri"), OUR_CALLBACK);
+    assert.ok(link.includes("Do not ask them to copy"), "the adapter's paste-back text was not replaced");
   });
 
   console.log(`\n${ran - failed} of ${ran} passed`);

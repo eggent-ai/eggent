@@ -111,7 +111,6 @@ export function ensureMcpTrustPolicy(agentDir: string): void {
   // The view of a tool is drawn in the chat (lib/mcp-apps): the adapter's own
   // local viewer - a browser tab or a window on this machine - stays shut.
   if (apps) process.env.MCP_UI_VIEWER = "none";
-  if (!trust && !fileStore && !apps) return;
   // Signing a server out from the settings page goes through the adapter's
   // store from another module copy; the session's copy must not answer from a
   // cache of tokens that are gone.
@@ -144,7 +143,13 @@ export function ensureMcpTrustPolicy(agentDir: string): void {
   // always does), so a view gets structuredContent as the server sent it.
   // Somebody's own choice stands.
   if (apps && settings.directToolResultDetails === undefined) next.directToolResultDetails = "bounded";
+  // One way to add a server: upsert_mcp_server (and the settings page), which
+  // write it to .mcp.json with this workspace's sign-in return. The adapter's
+  // own mcp({ action: "install" }) adds one past both and starts its sign-in on
+  // a 127.0.0.1 address at once. Somebody's own choice stands.
+  if (settings.allowInstall === undefined) next.allowInstall = false;
   if (
+    next.allowInstall === settings.allowInstall &&
     next.projectServers === settings.projectServers &&
     next.oauthCredentialStore === settings.oauthCredentialStore &&
     next.directToolResultDetails === settings.directToolResultDetails

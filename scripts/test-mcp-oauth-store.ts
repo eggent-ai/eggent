@@ -112,7 +112,7 @@ await check("EGGENT_MCP_OAUTH_STORE=keyring keeps the adapter's default", () => 
   process.env.EGGENT_MCP_OAUTH_STORE = "keyring";
   const dir = freshAgentDir("e");
   ensureMcpTrustPolicy(dir);
-  assert.ok(!fs.existsSync(path.join(dir, "mcp-adapter.json")));
+  assert.equal(settingsOf(dir).oauthCredentialStore, undefined);
   assert.ok(!fs.existsSync(path.join(dir, "mcp-oauth-key")));
 });
 
