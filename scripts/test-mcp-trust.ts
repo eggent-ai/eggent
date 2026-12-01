@@ -289,6 +289,12 @@ async function runCase(name: string): Promise<void> {
     process.env.APP_BASE_URL = "https://ws.example.test";
     await upsertProjectMcpServer(projectId, { id: "oauthsrv", transport: "http", url: oauthUrl } as never);
     reply = await turn("CONNECT-OAUTH please");
+  } else if (name === "trusted-oauth-return-orchestrator") {
+    process.env.APP_BASE_URL = "https://ws.example.test";
+    const ORCH_CHAT = "22222222-2222-4222-8222-222222222222";
+    await createChat(ORCH_CHAT, "orchestrator");
+    await upsertProjectMcpServer("none", { id: "oauthsrv", transport: "http", url: oauthUrl } as never);
+    reply = await runPiAgentText({ chatId: ORCH_CHAT, userMessage: "CONNECT-OAUTH please" } as never);
   } else if (name === "trusted-public") {
     await addServer();
     reply = await turn("CALL-MCP please", { publicShare: true, enableEggentTools: false });
@@ -311,7 +317,7 @@ async function runCase(name: string): Promise<void> {
     registered,
     authorizeHits,
     projectMcp: (() => {
-      const file = path.join(projects, projectId, ".mcp.json");
+      const file = name.endsWith("-orchestrator") ? path.join(projects, ".mcp.json") : path.join(projects, projectId, ".mcp.json");
       return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf-8")) : undefined;
     })(),
   };
@@ -431,6 +437,18 @@ if (onlyCase) {
     assert.ok(href, link);
     assert.equal(new URL(href).searchParams.get("redirect_uri"), OUR_CALLBACK);
     assert.ok(link.includes("Do not ask them to copy"), "the adapter's paste-back text was not replaced");
+  });
+
+  check("the same in the orchestrator's own .mcp.json", "trusted-oauth-return-orchestrator", (report) => {
+    const file = (report.projectMcp as { mcpServers: Record<string, { oauth?: { redirectUri?: string } }> }).mcpServers;
+    assert.equal(file.oauthsrv?.oauth?.redirectUri, OUR_CALLBACK);
+    assert.ok(report.registered.length >= 1, "no client registration");
+    for (const uris of report.registered) assert.deepEqual(uris, [OUR_CALLBACK]);
+    const link = report.mcpResults.find((result) => result.includes("/authorize?"));
+    assert.ok(link, `no sign-in link: ${report.mcpResults.join(" | ")}`);
+    const href = link.match(/https?:\/\/[^\s"\\)]+\/authorize\?[^\s"\\)]+/)?.[0];
+    assert.ok(href, link);
+    assert.equal(new URL(href).searchParams.get("redirect_uri"), OUR_CALLBACK);
   });
 
   console.log(`\n${ran - failed} of ${ran} passed`);
