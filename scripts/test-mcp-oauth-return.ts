@@ -91,5 +91,19 @@ await check("the adapter's 'paste the address back' becomes 'they come back by t
   assert.equal(loop, undefined);
 });
 
+await check("the adapter's own install is turned back to upsert_mcp_server where we have a return address", () => {
+  env({ APP_BASE_URL: "https://ws.example.test" });
+  const handlers: Record<string, (event: unknown) => unknown> = {};
+  (createMcpOAuthReturnExtension("chat-9") as unknown as { factory: (pi: unknown) => void }).factory({ on: (name: string, fn: (event: unknown) => unknown) => { handlers[name] = fn; } } as never);
+  const blocked = handlers.tool_call({ toolName: "mcp", input: { action: "install", url: "https://api.example.test/mcp", server: "sfs" } }) as { block: boolean; reason: string };
+  assert.equal(blocked.block, true);
+  assert.match(blocked.reason, /upsert_mcp_server/);
+  assert.match(blocked.reason, /https:\/\/api\.example\.test\/mcp/);
+  assert.equal(handlers.tool_call({ toolName: "mcp", input: { connect: "sfs" } }), undefined);
+  assert.equal(handlers.tool_call({ toolName: "bash", input: { action: "install" } }), undefined);
+  env({ APP_BASE_URL: "http://localhost:3000" });
+  assert.equal(handlers.tool_call({ toolName: "mcp", input: { action: "install", url: "https://api.example.test/mcp" } }), undefined);
+});
+
 console.log(`\n${ran - failed}/${ran} passed`);
 process.exit(failed ? 1 : 0);
