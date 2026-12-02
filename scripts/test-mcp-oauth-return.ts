@@ -28,6 +28,20 @@ function env(values: Record<string, string | undefined>): void {
   for (const [key, value] of Object.entries(values)) if (value !== undefined) process.env[key] = value;
 }
 
+const { serverAbout, SERVER_ABOUT_MAX } = await import("../src/lib/mcp/server-about.ts");
+
+await check("a server's own description becomes the line about what it does", () => {
+  assert.equal(serverAbout("Договоры из твоих шаблонов,\n согласование и подпись."), "Договоры из твоих шаблонов, согласование и подпись.");
+  assert.equal(serverAbout("First paragraph.\n\nSecond one for later."), "First paragraph.");
+});
+
+await check("no description, markup, links or a wall of text means the generic wording", () => {
+  for (const bad of [undefined, null, 42, "", "short", "see https://x.example.test", "[a](b) here and there", "<b>bold</b> claims here", "x".repeat(SERVER_ABOUT_MAX + 1)]) {
+    assert.equal(serverAbout(bad), null, String(bad).slice(0, 40));
+  }
+  assert.equal(serverAbout("Hidden\u202e text and\u200b spaces fine"), "Hidden text and spaces fine");
+});
+
 await check("an https workspace returns sign-ins to its own callback", () => {
   env({ APP_BASE_URL: "https://ws.example.test" });
   assert.equal(mod.mcpOAuthRedirectUri(), OURS);

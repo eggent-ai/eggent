@@ -3,6 +3,8 @@ import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { getServerTranslator } from "@/i18n/server";
 import { chatPath } from "@/lib/dashboard-routes";
 import { mcpOAuthRedirectUri, sessionForSignIn, takeMcpSignIn } from "@/lib/mcp/oauth-return";
+import { appServerDescription } from "@/lib/mcp-apps/connection";
+import { serverAbout } from "@/lib/mcp/server-about";
 import { getChat, saveChat } from "@/lib/storage/chat-store";
 
 export const dynamic = "force-dynamic";
@@ -58,16 +60,42 @@ export async function GET(req: NextRequest) {
     return page(t("mcp.oauth.title"), t("mcp.oauth.failed", { server: pending.server }), back, t("mcp.oauth.back"));
   }
 
-  await tellTheChat(pending.chatId, pending.server, t("mcp.oauth.connected", { server: pending.server }), session);
+  const about = await aboutTheServer(pending.chatId, pending.server);
+  const text = about
+    ? t("mcp.oauth.connectedAbout", { server: pending.server, about })
+    : t("mcp.oauth.connected", { server: pending.server });
+  await tellTheChat(pending.chatId, pending.server, text, session);
   return new Response(null, { status: 303, headers: { Location: back, "Cache-Control": "no-store" } });
 }
+
+/**
+ * The server's own line about what it does, read over the workspace's own
+ * connection (the one MCP views use) with the tokens just stored. Bounded, so
+ * a slow server only costs the generic wording, never the redirect.
+ */
+async function aboutTheServer(chatId: string, server: string): Promise<string | null> {
+  try {
+    const chat = await getChat(chatId);
+    const scope = chat?.projectId || "none";
+    const description = await Promise.race([
+      appServerDescription(scope, server),
+      new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), ABOUT_WAIT_MS).unref?.()),
+    ]);
+    return serverAbout(description);
+  } catch (error) {
+    console.warn(`[mcp] could not read what ${server} is for:`, error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
+const ABOUT_WAIT_MS = 4000;
 
 async function tellTheChat(chatId: string, server: string, text: string, session: AgentSession) {
   // The agent hears it in its own context, so "go on" is understood.
   try {
     session.sessionManager.appendCustomMessageEntry(
       "eggent-mcp-oauth",
-      `Sign-in for MCP server "${server}" finished; it is ready to use. Connect it with mcp({ connect: "${server}" }) and carry on with the work the sign-in interrupted, without asking again what was already said. If nothing was in progress, say in two or three short lines what the person can now ask you to do with it, with one example.`,
+      `Sign-in for MCP server "${server}" finished; it is ready to use. Connect it with mcp({ connect: "${server}" }) and carry on with the work the sign-in interrupted, without asking again what was already said. The chat has already told the person: "${text}" - do not say it again. If they only write "carry on" and nothing was in progress, ask in one line what they want done with it.`,
       true,
       undefined
     );

@@ -36,6 +36,7 @@ type Connection = {
   client: {
     callTool(params: { name: string; arguments?: Record<string, unknown> }, options?: unknown): Promise<McpCallToolResult>;
     listTools?(params?: unknown, options?: unknown): Promise<{ tools: McpAppTool[]; nextCursor?: string }>;
+    getServerVersion?(): { description?: unknown } | undefined;
   };
 };
 
@@ -190,6 +191,12 @@ export async function appReadResource(scope: string, server: string, uri: string
 export async function appCallTool(scope: string, server: string, name: string, args: Record<string, unknown>): Promise<McpCallToolResult> {
   const connection = await appConnection(scope, server);
   return connection.client.callTool({ name, arguments: args });
+}
+
+/** The server's own description of itself (`serverInfo.description`), if it gave one. */
+export async function appServerDescription(scope: string, server: string): Promise<unknown> {
+  const connection = await appConnection(scope, server);
+  return connection.client.getServerVersion?.()?.description;
 }
 
 /** For tests and shutdown. */
