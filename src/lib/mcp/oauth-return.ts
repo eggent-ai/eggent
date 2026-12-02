@@ -87,6 +87,8 @@ interface PendingSignIn {
   chatId: string;
   server: string;
   startedAt: number;
+  /** The session that started it: the adapter in it holds what the code is exchanged with. */
+  session?: WeakRef<AgentSession>;
 }
 
 type ReturnState = {
@@ -109,9 +111,23 @@ function prune(now = Date.now()): void {
   }
 }
 
-export function rememberMcpSignIn(state: string, chatId: string, server: string): void {
+export function rememberMcpSignIn(state: string, chatId: string, server: string, session?: AgentSession | null): void {
   prune();
-  returnState().pending.set(state, { chatId, server, startedAt: Date.now() });
+  returnState().pending.set(state, {
+    chatId,
+    server,
+    startedAt: Date.now(),
+    ...(session ? { session: new WeakRef(session) } : {}),
+  });
+}
+
+/**
+ * The session to finish a sign-in in: the one that started it. Another session
+ * of the same chat may have been built since (a later message, a look at the
+ * chat) and its adapter knows nothing of this sign-in.
+ */
+export function sessionForSignIn(pending: PendingSignIn): AgentSession | null {
+  return pending.session?.deref() ?? mcpSessionFor(pending.chatId);
 }
 
 /** Spends it: a state finishes one sign-in. */

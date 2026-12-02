@@ -1,4 +1,4 @@
-import type { InlineExtension } from "@earendil-works/pi-coding-agent";
+import type { AgentSession, InlineExtension } from "@earendil-works/pi-coding-agent";
 import { mcpOAuthRedirectUri, rememberMcpSignIn, returningSignInText, returningState } from "@/lib/mcp/oauth-return";
 
 /**
@@ -24,7 +24,7 @@ export function installRedirectReason(input: unknown, redirectUri = mcpOAuthRedi
   ].join("\n");
 }
 
-export function createMcpOAuthReturnExtension(chatId: string): InlineExtension {
+export function createMcpOAuthReturnExtension(chatId: string, getSession?: () => AgentSession | null): InlineExtension {
   return {
     name: "eggent-mcp-oauth-return",
     hidden: true,
@@ -43,7 +43,7 @@ export function createMcpOAuthReturnExtension(chatId: string): InlineExtension {
         if (typeof url !== "string" || typeof server !== "string") return undefined;
         const state = returningState(url);
         if (!state) return undefined;
-        rememberMcpSignIn(state, chatId, server);
+        rememberMcpSignIn(state, chatId, server, getSession?.() ?? null);
         return { content: [{ type: "text", text: returningSignInText(server, url) }] };
       });
     },

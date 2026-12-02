@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { getServerTranslator } from "@/i18n/server";
 import { chatPath } from "@/lib/dashboard-routes";
-import { mcpOAuthRedirectUri, mcpSessionFor, takeMcpSignIn } from "@/lib/mcp/oauth-return";
+import { mcpOAuthRedirectUri, sessionForSignIn, takeMcpSignIn } from "@/lib/mcp/oauth-return";
 import { getChat, saveChat } from "@/lib/storage/chat-store";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
     return page(t("mcp.oauth.title"), t("mcp.oauth.denied", { server: pending.server, detail }), back, t("mcp.oauth.back"));
   }
 
-  const session = mcpSessionFor(pending.chatId);
+  const session = sessionForSignIn(pending);
   const tool = session?.getToolDefinition("mcp");
   if (!session || !tool) return page(t("mcp.oauth.title"), t("mcp.oauth.expired"), back, t("mcp.oauth.back"));
 

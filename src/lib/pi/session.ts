@@ -965,7 +965,7 @@ export async function createEggentPiSession(options: PiSessionOptions = {}) {
       // Any other own tool reached for through the proxy; after the two above, which answer their own.
       ...(corePiToolsOnly ? [] : [createOwnToolGuardExtension()]),
       // An MCP sign-in comes back to this workspace instead of a dead 127.0.0.1 page.
-      ...(corePiToolsOnly || !options.chatId ? [] : [createMcpOAuthReturnExtension(options.chatId)]),
+      ...(corePiToolsOnly || !options.chatId ? [] : [createMcpOAuthReturnExtension(options.chatId, () => sessionRef)]),
       // A tool with an interactive view (MCP Apps): the view is drawn in the chat (lib/mcp-apps).
       ...(corePiToolsOnly || !options.chatId || !mcpAppsEnabled()
         ? []

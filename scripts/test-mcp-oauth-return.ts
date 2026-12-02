@@ -91,6 +91,22 @@ await check("the adapter's 'paste the address back' becomes 'they come back by t
   assert.equal(loop, undefined);
 });
 
+await check("the sign-in finishes in the session that started it, not a newer one of the same chat", () => {
+  env({ APP_BASE_URL: "https://ws.example.test" });
+  const started = { name: "started" } as never;
+  const later = { name: "later" } as never;
+  mod.noteMcpSession("chat-7", started);
+  const handlers: Record<string, (event: unknown) => unknown> = {};
+  (createMcpOAuthReturnExtension("chat-7", () => started) as unknown as { factory: (pi: unknown) => void }).factory({ on: (name: string, fn: (event: unknown) => unknown) => { handlers[name] = fn; } } as never);
+  const url = `https://p.example.test/authorize?redirect_uri=${encodeURIComponent(OURS)}&state=st7`;
+  handlers.tool_result({ toolName: "mcp", isError: false, content: [], details: { mode: "auth-start", server: "sfs", authorizationUrl: url } });
+  // Another session of the chat is built after the link was given.
+  mod.noteMcpSession("chat-7", later);
+  const pending = mod.takeMcpSignIn("st7");
+  assert.ok(pending);
+  assert.equal(mod.sessionForSignIn(pending), started);
+});
+
 await check("the adapter's own install is turned back to upsert_mcp_server where we have a return address", () => {
   env({ APP_BASE_URL: "https://ws.example.test" });
   const handlers: Record<string, (event: unknown) => unknown> = {};
