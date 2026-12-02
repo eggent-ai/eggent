@@ -47,7 +47,7 @@ import { createOwnToolGuardExtension } from "@/lib/pi/own-tool-guard";
 import { createMcpOAuthReturnExtension } from "@/lib/pi/mcp-oauth-return";
 import { createMcpAppsExtension } from "@/lib/pi/mcp-apps-extension";
 import { mcpAppsEnabled } from "@/lib/mcp-apps/sandbox";
-import { noteMcpSession, withMcpOAuthReturnDefinition } from "@/lib/mcp/oauth-return";
+import { noteMcpSession, signInPendingIn, withMcpOAuthReturnDefinition } from "@/lib/mcp/oauth-return";
 import type { MailReplyInfo } from "@/lib/mail/types";
 import type { ChatContextMode, ChatFile, ProjectSkillMetadata } from "@/lib/types";
 import {
@@ -1062,6 +1062,12 @@ export async function createEggentPiSession(options: PiSessionOptions = {}) {
       }
       if (sessionToReload.isStreaming) {
         setTimeout(attempt, 500).unref?.();
+        return;
+      }
+      // A sign-in waits in this session's adapter: reloading now would forget it while the
+      // person is on the provider's page. The server is already registered for this session.
+      if (signInPendingIn(sessionToReload)) {
+        setTimeout(attempt, 5_000).unref?.();
         return;
       }
       void sessionToReload.reload()

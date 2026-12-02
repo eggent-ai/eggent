@@ -107,6 +107,17 @@ await check("the sign-in finishes in the session that started it, not a newer on
   assert.equal(mod.sessionForSignIn(pending), started);
 });
 
+await check("a session with a sign-in waiting is not to be reloaded until it is spent", () => {
+  env({ APP_BASE_URL: "https://ws.example.test" });
+  const s = { name: "s" } as never;
+  const other = { name: "other" } as never;
+  mod.rememberMcpSignIn("st8", "chat-8", "sfs", s);
+  assert.equal(mod.signInPendingIn(s), true);
+  assert.equal(mod.signInPendingIn(other), false);
+  mod.takeMcpSignIn("st8");
+  assert.equal(mod.signInPendingIn(s), false);
+});
+
 await check("the adapter's own install is turned back to upsert_mcp_server where we have a return address", () => {
   env({ APP_BASE_URL: "https://ws.example.test" });
   const handlers: Record<string, (event: unknown) => unknown> = {};

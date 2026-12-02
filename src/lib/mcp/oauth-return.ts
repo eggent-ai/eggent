@@ -122,6 +122,19 @@ export function rememberMcpSignIn(state: string, chatId: string, server: string,
 }
 
 /**
+ * Whether a sign-in this session started is still waited for. The adapter keeps
+ * it in memory, so anything that rebuilds the session's extensions (a reload
+ * after an MCP config change) loses it: "No pending OAuth flow".
+ */
+export function signInPendingIn(session: AgentSession): boolean {
+  prune();
+  for (const entry of returnState().pending.values()) {
+    if (entry.session?.deref() === session) return true;
+  }
+  return false;
+}
+
+/**
  * The session to finish a sign-in in: the one that started it. Another session
  * of the same chat may have been built since (a later message, a look at the
  * chat) and its adapter knows nothing of this sign-in.
