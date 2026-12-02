@@ -114,10 +114,27 @@ export function wroteChatHereLately(chatId: string, withinMs = 2500): boolean {
   return at !== undefined && Date.now() - at < withinMs;
 }
 
+/**
+ * Replaces a file whole or not at all: written beside it, then renamed over it.
+ * Written in place, a write cut short (a full disk) left a chat's file torn
+ * mid-string, and a chat that does not parse vanishes from every list.
+ * The temporary name ends in .tmp, which no listing reads and the sync ignores.
+ */
+export async function writeWhole(filePath: string, text: string): Promise<void> {
+  const tmp = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`);
+  try {
+    await fs.writeFile(tmp, text, "utf-8");
+    await fs.rename(tmp, filePath);
+  } catch (error) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
 export async function saveChat(chat: Chat): Promise<void> {
   await ensureDir(CHATS_DIR);
   const filePath = path.join(CHATS_DIR, `${chat.id}.json`);
-  await fs.writeFile(filePath, JSON.stringify(withoutSecrets(withoutInlineImages(chat)), null, 2), "utf-8");
+  await writeWhole(filePath, JSON.stringify(withoutSecrets(withoutInlineImages(chat)), null, 2));
   const writes = ownWrites();
   if (writes.size > 500) writes.clear();
   writes.set(chat.id, Date.now());
