@@ -405,7 +405,7 @@ const enMessages = {
   "chat.attachmentOnlyPrompt": "Look at what I attached.",
   "chat.waitForUpload": "Wait until the file has uploaded",
   "mcp.oauth.title": "Connecting a service",
-  "mcp.oauth.connected": "{server} is connected. You can carry on.",
+  "mcp.oauth.connected": "{server} is connected. Tell me in the chat what to do next, and I'll pick up where we stopped. Or just write: carry on.",
   "mcp.oauth.expired": "This sign-in link has expired or was already used. Ask the agent to start the sign-in again.",
   "mcp.oauth.denied": "{server} did not give access: {detail}",
   "mcp.oauth.failed": "Could not finish signing in to {server}. Ask the agent to start the sign-in again.",

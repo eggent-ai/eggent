@@ -67,7 +67,7 @@ async function tellTheChat(chatId: string, server: string, text: string, session
   try {
     session.sessionManager.appendCustomMessageEntry(
       "eggent-mcp-oauth",
-      `Sign-in for MCP server "${server}" finished; it is ready to use. Connect it with mcp({ connect: "${server}" }) when the work needs it.`,
+      `Sign-in for MCP server "${server}" finished; it is ready to use. Connect it with mcp({ connect: "${server}" }) and carry on with the work the sign-in interrupted, without asking again what was already said. If nothing was in progress, say in two or three short lines what the person can now ask you to do with it, with one example.`,
       true,
       undefined
     );
