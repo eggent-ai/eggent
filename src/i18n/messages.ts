@@ -2111,6 +2111,7 @@ const enMessages = {
   "mcpApp.message.question": "Answer the question in the chat first.",
   "mcpApp.panel.title": "View",
   "mcpApp.panel.close": "Close the view panel",
+  "mcpApp.panel.resize": "Resize the view panel",
   "mcpApp.panel.empty": "Open a view from a card in the chat to keep it here.",
   "mcpApp.surface.openInChat": "{servers} showed an interactive view here. Open the chat to work in it: {url}",
   "mcpApp.surface.openInWeb": "{servers} showed an interactive view here. Open this chat in the web to work in it.",
