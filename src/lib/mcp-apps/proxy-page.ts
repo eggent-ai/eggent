@@ -17,7 +17,8 @@ export function proxyPageHtml(host: string, separateOrigin: boolean): string {
   // The inner frame keeps the proxy's origin so the proxy can write into it.
   // With no origin of its own the proxy is opaque already; with one, that
   // origin is the view's and nobody else's.
-  const innerSandbox = "allow-scripts allow-same-origin allow-forms";
+  // Downloads too: a frame passes on only what its parent allows, and the proxy frame allows them.
+  const innerSandbox = "allow-scripts allow-same-origin allow-forms allow-downloads";
   const config = JSON.stringify({ host, innerSandbox, separateOrigin }).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>View</title>

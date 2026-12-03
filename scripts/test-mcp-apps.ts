@@ -136,7 +136,11 @@ await check("an opaque proxy never keeps the workspace's origin; one on its own 
   assert.match(csp.proxyFrameSandbox(true), /allow-same-origin/);
   for (const flags of [csp.proxyFrameSandbox(false), csp.proxyFrameSandbox(true)]) {
     assert.doesNotMatch(flags, /allow-top-navigation|allow-popups|allow-modals/);
+    // A view's own download button (a file made in the page) works: without this the browser drops it.
+    assert.match(flags, /allow-downloads/);
   }
+  const inner = /"innerSandbox":"([^"]*)"/.exec(proxyPageHtml("https://ws.example.test", true))?.[1] ?? "";
+  assert.match(inner, /allow-downloads/, "the inner frame passes the download on too");
 });
 
 await check("with one, each server gets an origin of its own", () => {

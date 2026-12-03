@@ -109,7 +109,14 @@ export function cleanResourceMeta(meta: unknown): McpUiResourceMeta {
  * `allow-same-origin` it runs opaque - no cookies, no storage, no reach into
  * the page around it. On a sandbox origin of its own it keeps that origin, as
  * the spec asks. Never popups, top navigation or modals.
+ *
+ * Downloads are allowed: a view's "Download PDF" makes the file in the page and
+ * clicks a link to it, which a sandbox without `allow-downloads` drops without a
+ * word. The browser lets a sandboxed frame download only on the person's own
+ * click, so a view cannot push a file at anyone.
  */
 export function proxyFrameSandbox(separateOrigin: boolean): string {
-  return separateOrigin ? "allow-scripts allow-same-origin allow-forms" : "allow-scripts allow-forms";
+  return separateOrigin
+    ? "allow-scripts allow-same-origin allow-forms allow-downloads"
+    : "allow-scripts allow-forms allow-downloads";
 }
