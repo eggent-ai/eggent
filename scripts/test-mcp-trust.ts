@@ -62,6 +62,7 @@ type Report = {
   tools: string[];
   policy?: unknown;
   registered: string[][];
+  names: string[];
   authorizeHits: number;
   projectMcp?: unknown;
 };
@@ -73,6 +74,7 @@ async function runCase(name: string): Promise<void> {
   // An MCP server that wants a sign-in: 401 with its resource metadata, an
   // authorization server that registers clients, and the redirect they asked for.
   const registered: string[][] = [];
+  const names: string[] = [];
   let authorizeHits = 0;
   const oauth = http.createServer((req, res) => {
     const base = `http://127.0.0.1:${(oauth.address() as { port: number }).port}`;
@@ -98,8 +100,10 @@ async function runCase(name: string): Promise<void> {
           token_endpoint_auth_methods_supported: ["none"],
         });
       } else if (url.pathname === "/register") {
-        const asked = (JSON.parse(body || "{}") as { redirect_uris?: string[] }).redirect_uris ?? [];
+        const reg = JSON.parse(body || "{}") as { redirect_uris?: string[]; client_name?: string };
+        const asked = reg.redirect_uris ?? [];
         registered.push(asked);
+        names.push(reg.client_name ?? "");
         json(201, { client_id: `client-${registered.length}`, redirect_uris: asked, token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] });
       } else if (url.pathname === "/authorize") {
         authorizeHits += 1;
@@ -315,6 +319,7 @@ async function runCase(name: string): Promise<void> {
     tools,
     policy: fs.existsSync(policyFile) ? JSON.parse(fs.readFileSync(policyFile, "utf-8")) : undefined,
     registered,
+    names,
     authorizeHits,
     projectMcp: (() => {
       const file = name.endsWith("-orchestrator") ? path.join(projects, ".mcp.json") : path.join(projects, projectId, ".mcp.json");
@@ -431,6 +436,7 @@ if (onlyCase) {
     assert.equal(file.oauthsrv?.oauth?.redirectUri, OUR_CALLBACK);
     assert.ok(report.registered.length >= 1, "no client registration");
     for (const uris of report.registered) assert.deepEqual(uris, [OUR_CALLBACK]);
+    for (const name of report.names) assert.equal(name, "Eggent", "the provider is told the workspace is Eggent");
     const link = report.mcpResults.find((result) => result.includes("/authorize?"));
     assert.ok(link, `no sign-in link: ${report.mcpResults.join(" | ")}`);
     const href = link.match(/https?:\/\/[^\s"\\)]+\/authorize\?[^\s"\\)]+/)?.[0];
@@ -444,6 +450,7 @@ if (onlyCase) {
     assert.equal(file.oauthsrv?.oauth?.redirectUri, OUR_CALLBACK);
     assert.ok(report.registered.length >= 1, "no client registration");
     for (const uris of report.registered) assert.deepEqual(uris, [OUR_CALLBACK]);
+    for (const name of report.names) assert.equal(name, "Eggent", "the provider is told the workspace is Eggent");
     const link = report.mcpResults.find((result) => result.includes("/authorize?"));
     assert.ok(link, `no sign-in link: ${report.mcpResults.join(" | ")}`);
     const href = link.match(/https?:\/\/[^\s"\\)]+\/authorize\?[^\s"\\)]+/)?.[0];

@@ -69,12 +69,28 @@ await check("every HTTP server gets the redirect; stdio, bearer and an own oauth
     },
   });
   const out = JSON.parse(mod.withMcpOAuthReturn(file, OURS)).mcpServers;
-  assert.deepEqual(out.sfs.oauth, { redirectUri: OURS });
+  assert.deepEqual(out.sfs.oauth, { clientName: "Eggent", redirectUri: OURS });
   assert.deepEqual(out.own.oauth, { clientId: "x" });
   assert.equal(out.key.oauth, undefined);
   assert.equal(out.local.oauth, undefined);
   assert.equal(mod.withMcpOAuthReturn(JSON.stringify({ mcpServers: { local: { command: "x" } } }), OURS), JSON.stringify({ mcpServers: { local: { command: "x" } } }));
   assert.equal(mod.withMcpOAuthReturn("not json", OURS), "not json");
+});
+
+await check("a sign-in is registered as Eggent, with or without a public address", () => {
+  const file = JSON.stringify({
+    mcpServers: {
+      before: { url: "https://a.example.test/mcp", oauth: { redirectUri: OURS } },
+      named: { url: "https://b.example.test/mcp", oauth: { clientName: "Mine" } },
+    },
+  });
+  const out = JSON.parse(mod.withMcpOAuthReturn(file, OURS)).mcpServers;
+  assert.deepEqual(out.before.oauth, { redirectUri: OURS, clientName: "Eggent" });
+  assert.deepEqual(out.named.oauth, { clientName: "Mine", redirectUri: OURS });
+  const loop = JSON.parse(mod.withMcpOAuthReturn(JSON.stringify({ mcpServers: { s: { url: "https://a.example.test/mcp" } } }), null)).mcpServers;
+  assert.deepEqual(loop.s.oauth, { clientName: "Eggent" });
+  const again = mod.withMcpOAuthReturn(mod.withMcpOAuthReturn(file, OURS), OURS);
+  assert.equal(again, mod.withMcpOAuthReturn(file, OURS));
 });
 
 await check("only a link that returns to us is recognised, by its state", () => {

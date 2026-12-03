@@ -41,16 +41,32 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-/** A server definition with our redirect, unless it is not an HTTP one or says something of its own. */
+/**
+ * The name a provider shows for this workspace's sign-in, and that it signs the agent's work with.
+ * The adapter would otherwise register as "Pi Coding Agent", the SDK it is built on.
+ */
+export const MCP_OAUTH_CLIENT_NAME = "Eggent";
+
+/**
+ * A server definition that signs in as Eggent and, where the workspace has a public address, comes
+ * back to it. Left alone: a stdio server, one on a bearer token or with sign-in off, and one that
+ * names its own registered client (a client id is the operator's, its name with it).
+ */
 export function withMcpOAuthReturnDefinition(definition: unknown, redirectUri = mcpOAuthRedirectUri()): unknown {
-  if (!redirectUri || !isRecord(definition) || typeof definition.url !== "string") return definition;
-  if ("oauth" in definition || definition.auth === "bearer" || definition.auth === false) return definition;
-  return { ...definition, oauth: { redirectUri } };
+  if (!isRecord(definition) || typeof definition.url !== "string") return definition;
+  if (definition.auth === "bearer" || definition.auth === false) return definition;
+  if ("oauth" in definition && !isRecord(definition.oauth)) return definition;
+  const oauth = isRecord(definition.oauth) ? definition.oauth : {};
+  if (oauth.clientId) return definition;
+  const next: Record<string, unknown> = { ...oauth };
+  if (!next.clientName) next.clientName = MCP_OAUTH_CLIENT_NAME;
+  if (redirectUri && !next.redirectUri) next.redirectUri = redirectUri;
+  if (next.clientName === oauth.clientName && next.redirectUri === oauth.redirectUri) return definition;
+  return { ...definition, oauth: next };
 }
 
-/** The text of a .mcp.json with every HTTP server given our redirect; unchanged when there is nothing to do. */
+/** The text of a .mcp.json with every HTTP server given our name and redirect; unchanged when there is nothing to do. */
 export function withMcpOAuthReturn(content: string, redirectUri = mcpOAuthRedirectUri()): string {
-  if (!redirectUri) return content;
   let parsed: unknown;
   try {
     parsed = JSON.parse(content);
