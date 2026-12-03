@@ -31,7 +31,7 @@ function env(values: Record<string, string | undefined>): void {
 const { serverAbout, SERVER_ABOUT_MAX } = await import("../src/lib/mcp/server-about.ts");
 
 await check("a server's own description becomes the line about what it does", () => {
-  assert.equal(serverAbout("Договоры из твоих шаблонов,\n согласование и подпись."), "Договоры из твоих шаблонов, согласование и подпись.");
+  assert.equal(serverAbout("Contracts from your templates,\n review and signing."), "Contracts from your templates, review and signing.");
   assert.equal(serverAbout("First paragraph.\n\nSecond one for later."), "First paragraph.");
 });
 
