@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { McpAppResource, McpAppView, McpUiPermission } from "@/lib/mcp-apps/types";
@@ -25,9 +25,24 @@ export function isAppId(value: unknown): value is string {
 
 async function writeJson(file: string, value: unknown): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const temporary = `${file}.${process.pid}.${Date.now()}.tmp`;
+  // Unique per write: two views of one chat report in the same millisecond, and a shared name made the
+  // second rename fail (ENOENT) and answer 500.
+  const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
   await fs.writeFile(temporary, JSON.stringify(value), { mode: 0o600 });
   await fs.rename(temporary, file);
+}
+
+/** One read-modify-write at a time per file, so one view's update does not drop another's. */
+const queues = ((globalThis as { __eggentMcpAppsQueues?: Map<string, Promise<unknown>> }).__eggentMcpAppsQueues ??= new Map());
+function serialized<T>(file: string, work: () => Promise<T>): Promise<T> {
+  const previous = queues.get(file) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(work);
+  const settled = next.catch(() => undefined);
+  queues.set(file, settled);
+  void settled.then(() => {
+    if (queues.get(file) === settled) queues.delete(file);
+  });
+  return next;
 }
 
 async function readJson<T>(file: string): Promise<T | null> {
@@ -124,11 +139,13 @@ export const CONTEXT_MAX_CHARS = 8000;
 export async function saveViewContext(chatId: string, viewId: string, context: ViewContext | null): Promise<void> {
   if (!isAppId(chatId) || !isAppId(viewId)) throw new Error("bad id");
   const file = path.join(root(), "context", `${chatId}.json`);
-  const current = (await readJson<ContextFile>(file)) ?? {};
-  const views = { ...current.views };
-  if (context) views[viewId] = { ...context, text: context.text.slice(0, CONTEXT_MAX_CHARS) };
-  else delete views[viewId];
-  await writeJson(file, { views });
+  await serialized(file, async () => {
+    const current = (await readJson<ContextFile>(file)) ?? {};
+    const views = { ...current.views };
+    if (context) views[viewId] = { ...context, text: context.text.slice(0, CONTEXT_MAX_CHARS) };
+    else delete views[viewId];
+    await writeJson(file, { views });
+  });
 }
 
 export async function chatViewContexts(chatId: string): Promise<ViewContext[]> {
