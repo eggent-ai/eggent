@@ -29,6 +29,7 @@ async function check(name: string, fn: () => void | Promise<void>): Promise<void
   }
 }
 
+let notedMidWork = false;
 const PROVIDER = "stub";
 const MODEL = "stub-model";
 
@@ -68,7 +69,11 @@ const provider = http.createServer((req, res) => {
   req.on("end", async () => {
     const payload = JSON.parse(body || "{}") as { messages?: Array<{ role?: string; content?: unknown }> };
     const messages = payload.messages ?? [];
-    const users = messages.filter((message) => message.role === "user").map(contentOf);
+    const said = messages.filter((message) => message.role === "user").map(contentOf);
+    const nudged = said.some((text) => text.startsWith("[Eggent] You answered a question"));
+    // What the host adds under a message read mid-work is checked once, below.
+    if (said.slice(1).some((text) => text.includes("\n\n[Eggent] This was written while you are working."))) notedMidWork = true;
+    const users = said.map((text) => text.split("\n\n[Eggent] This was written while you are working.")[0]);
     const key = (users[0] ?? "").split(" ")[0];
     calls.set(key, [...(calls.get(key) ?? []), users]);
     const toolResults = messages.filter((message) => message.role === "tool").length;
@@ -83,7 +88,12 @@ const provider = http.createServer((req, res) => {
       res.write(chunk({}, "tool_calls"));
     };
 
-    if (key === "TEXT" && later.length === 0) {
+    if (key.startsWith("ASK") && (toolResults === 0 || (nudged && toolResults === 1))) {
+      toolCall(toolResults === 0 ? "sleep 2" : "echo second step");
+    } else if (key.startsWith("ASK")) {
+      res.write(chunk({ content: nudged ? "ALL TEN ARE READY" : "Yes, making them now." }));
+      res.write(chunk({}, "stop"));
+    } else if (key === "TEXT" && later.length === 0) {
       // Writes its answer slowly: the message arrives while it is still writing.
       for (const word of ["The ", "table ", "is ", "nearly ", "ready."]) {
         res.write(chunk({ content: word }));
@@ -311,6 +321,28 @@ await check("a message sent as a turn ends is either read, kept as not read, or 
   }
   assert.ok(endOutcomes.some(({ outcome }) => outcome === "steered"), "no message reached a turn");
   assert.ok(endOutcomes.some(({ outcome }) => outcome === null), "no message came after the end");
+});
+
+const ASK = "0000000a-aaaa-4bbb-8ccc-00000000000a";
+await webTurn(ASK, "ASK make ten reports", async (chunks) => {
+  await until(() => toolStarted(chunks), "the command to start");
+  await joinActiveRun(ASK, "are you working on it?");
+});
+await check("a question in the middle of the work does not end it: the agent is told to go on, and does", async () => {
+  assert.ok(notedMidWork, "the message was not marked as written during the work");
+  const stored = await shape(ASK);
+  assert.match(stored.join("\n"), /Yes, making them now\.[\s\S]*ALL TEN ARE READY/);
+  assert.ok(!stored.join("\n").includes("[Eggent]"), "the person sees the host's words");
+  assert.equal((calls.get("ASK") ?? []).length, 4, "step, answer, next step, result");
+});
+const ASKTG = "0000000b-aaaa-4bbb-8ccc-00000000000b";
+await createChat(ASKTG, "asktg");
+const askRun = runPiAgentText({ chatId: ASKTG, userMessage: "ASKTG make ten reports", currentPath: cwd } as never);
+await until(() => (calls.get("ASKTG") ?? []).length > 0 && getActiveRun(ASKTG) !== null, "the messenger's turn to work");
+await sleep(500);
+await joinActiveRun(ASKTG, "are you working on it?");
+await check("the same in a messenger's turn", async () => {
+  assert.match(String(await askRun), /ALL TEN ARE READY/);
 });
 
 const FILE = "00000005-aaaa-4bbb-8ccc-000000000005";

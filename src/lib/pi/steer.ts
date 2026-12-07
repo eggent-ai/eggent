@@ -22,6 +22,28 @@ import type { ChatFile } from "@/lib/types";
  * not silently lost.
  */
 
+/**
+ * Put under every message the agent reads in the middle of its work. Without it
+ * "are you working on it?" was answered "yes, I am making the files now" - and
+ * the turn ended there, because an answer with no tool call is how a turn ends.
+ */
+const KEEP_GOING =
+  "[Eggent] This was written while you are working. Take it into account and carry on with the work in this same turn: " +
+  "if it is a question, answer it in a line and continue with the next step at once. " +
+  "Leave the work unfinished only if the message asks you to stop or to do something else instead.";
+
+/** Sent once, unseen by the person, when a question in the middle of the work ended the turn anyway. */
+export const RESUME_NUDGE =
+  "[Eggent] You answered a question sent while you were working, and the turn ended there. If the work it interrupted " +
+  "is not finished, go on with it now until it is done. If it was already finished, say so in one short line.";
+
+export function whileWorking(text: string): string {
+  return `${text}\n\n${KEEP_GOING}`;
+}
+
+/** An answer longer than this is the result itself, not a word in passing. */
+const PASSING_ANSWER_CHARS = 700;
+
 /** A message said to this turn, and when the agent read it. */
 export interface TurnSteer extends SteerRequest {
   deliveredAt?: string;
@@ -31,6 +53,8 @@ export class TurnSteers {
   private readonly queued: TurnSteer[] = [];
   private readonly read = new Map<string, TurnSteer>();
   private promptPending = false;
+  /** A question was read between two steps of the work, and no step has followed it. */
+  private askedMidWork = false;
 
   /**
    * The next person's message the session puts in front of the model is the
@@ -75,6 +99,24 @@ export class TurnSteers {
     steer.deliveredAt = at;
     this.read.set(steer.messageId, steer);
     return steer;
+  }
+
+  /** One of these was just read; `working` says whether the call before it had asked for tools. */
+  noteRead(steer: TurnSteer, working: boolean): void {
+    this.askedMidWork = (working || this.askedMidWork) && /[?\uFF1F]["')\]\s]*$/.test(steer.text);
+  }
+
+  /** The agent went on with a step. */
+  noteStep(): void {
+    this.askedMidWork = false;
+  }
+
+  /** Whether the turn ended on a word in passing to a question, with the work left where it was. True once. */
+  takeInterrupted(last: { stopReason?: unknown; text: string } | null): boolean {
+    const interrupted = this.askedMidWork && last?.stopReason === "stop" && last.text.trim().length > 0
+      && last.text.length <= PASSING_ANSWER_CHARS;
+    this.askedMidWork = false;
+    return interrupted;
   }
 
   /** Waiting to be read, in the order they were sent. */

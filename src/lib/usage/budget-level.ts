@@ -15,6 +15,10 @@ export async function currentBudgetLevel(): Promise<"ok" | "half" | "low"> {
     const snapshot = await getUsageSnapshot();
     const meter = snapshot?.meters?.find((item) => item.id === "ai" && item.visibility !== "agentOnly");
     if (!meter || !(meter.limit > 0)) return "ok";
+    // The provider knows what the balance is made of. Used against limit is the
+    // whole life of the workspace: somebody who had just topped up was told on
+    // every turn that the money was running out.
+    if (meter.state) return meter.state === "ok" ? "ok" : meter.state === "warning" ? "half" : "low";
     const ratio = meter.used / meter.limit;
     if (ratio >= 0.75) return "low";
     if (ratio >= 0.5) return "half";

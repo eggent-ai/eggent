@@ -10,7 +10,7 @@ import { learnFromTurn } from "@/lib/learning/review";
 import { cancelPendingInteractionsForRun, listPendingInteractions } from "@/lib/pi/pending-interactions";
 import { retainPiMcpOAuthSession, retainPiScheduleSession, takeRetainedPiScheduleSession } from "@/lib/pi/schedule-host";
 import { clearActiveRun, joinActiveRun, registerActiveRun, type SteerRequest } from "@/lib/pi/active-runs";
-import { markSteersUndelivered, storeQueuedSteer, TurnSteers, userMessageText } from "@/lib/pi/steer";
+import { RESUME_NUDGE, whileWorking, markSteersUndelivered, storeQueuedSteer, TurnSteers, userMessageText } from "@/lib/pi/steer";
 import { STEER_DELIVERED_PART, STEER_QUEUE_ID, STEER_QUEUE_PART, steerDeliveredPartId } from "@/lib/pi/steer-shape";
 import { createStartingRun, raceAbort, TurnAbortedError, undoFailedSetup, type TurnSetupScope } from "@/lib/pi/turn-control";
 import { noteSessionEvent, startTurnWatchdog, UNANSWERED_QUESTION, watchdogThresholds, watchdogTickMs, type StalledTurn } from "@/lib/pi/turn-watchdog";
@@ -1182,7 +1182,8 @@ async function runPiAgentTextTurn(options: PiAgentTextOptions, scope: TurnSetupS
     runId,
     surface: "external",
     requestStop,
-    acceptSteer: async (request: SteerRequest) => {
+    acceptSteer: async (said: SteerRequest) => {
+      const request = { ...said, modelText: whileWorking(said.modelText) };
       // A turn that is stopping will not read it: the message starts a turn of its own.
       if (stopped) throw new Error("The turn is stopping.");
       steers.add(request);
@@ -1395,6 +1396,7 @@ async function runPiAgentTextTurn(options: PiAgentTextOptions, scope: TurnSetupS
       // A message said to the turn, put in front of the model now: the stored answer is cut here.
       const said = userMessageText(record.message);
       const steer = said === null ? null : steers.noteUserMessage(said);
+      if (steer) steers.noteRead(steer, (lastCall as LastCall | null)?.stopReason === "toolUse");
       if (steer) {
         liveCloseText();
         timelineParts.push({ type: "steer", messageId: steer.messageId });
@@ -1461,6 +1463,7 @@ async function runPiAgentTextTurn(options: PiAgentTextOptions, scope: TurnSetupS
     }
 
     if (record.type === "tool_execution_start") {
+      steers.noteStep();
       const toolCallId =
         typeof record.toolCallId === "string" ? record.toolCallId : crypto.randomUUID();
       const toolName = typeof record.toolName === "string" ? record.toolName : "tool";
@@ -1572,7 +1575,16 @@ async function runPiAgentTextTurn(options: PiAgentTextOptions, scope: TurnSetupS
         liveText(`${separator}${line}`);
         liveCloseText();
       };
-      if (endedWithoutAnswer(lastCall, tools.values(), currentPromptUsage)) {
+      if (steers.takeInterrupted(lastCall)) {
+        try {
+          await promptTurn(session, steers, RESUME_NUDGE);
+        } catch (error) {
+          if (!stopped) throw error;
+        }
+        liveCloseText();
+        currentPromptUsage = subtractUsage(getSessionTokenUsage(session), baselineUsage);
+      }
+      if (!stopped && endedWithoutAnswer(lastCall, tools.values(), currentPromptUsage)) {
         try {
           await promptTurn(session, steers, ANSWER_NUDGE);
         } catch (error) {
@@ -1794,7 +1806,8 @@ export function createPiChatUIMessageStream(options: PiChatRunOptions) {
         runId,
         surface: "web",
         requestStop: () => runAbort.abort(),
-        acceptSteer: async (request: SteerRequest) => {
+        acceptSteer: async (said: SteerRequest) => {
+          const request = { ...said, modelText: whileWorking(said.modelText) };
           // A turn that is stopping will not read it: the message starts a turn of its own.
           if (aborted || runAbort.signal.aborted) throw new Error("The turn is stopping.");
           steers.add(request);
@@ -2168,6 +2181,7 @@ export function createPiChatUIMessageStream(options: PiChatRunOptions) {
           // A message said to the turn, put in front of the model now: the answer is cut here.
           const said = userMessageText(record.message);
           const steer = said === null ? null : steers.noteUserMessage(said);
+          if (steer) steers.noteRead(steer, (lastCall as LastCall | null)?.stopReason === "toolUse");
           if (steer) {
             closeTextPart();
             timelineParts.push({ type: "steer", messageId: steer.messageId });
@@ -2264,6 +2278,7 @@ export function createPiChatUIMessageStream(options: PiChatRunOptions) {
         }
 
         if (record.type === "tool_execution_start") {
+          steers.noteStep();
           const toolCallId =
             typeof record.toolCallId === "string" ? record.toolCallId : crypto.randomUUID();
           const toolName = typeof record.toolName === "string" ? record.toolName : "tool";
@@ -2379,6 +2394,16 @@ export function createPiChatUIMessageStream(options: PiChatRunOptions) {
         lastTurnUsage = lastTurnUsage ?? currentPromptUsage;
         if (isEmptyZeroTokenTurn(assistantText, tools.values(), currentPromptUsage)) {
           throw await emptyTurnError(providerFailure);
+        }
+        // A question in the middle of the work was answered and the work dropped: asked to go on, once.
+        if (steers.takeInterrupted(lastCall)) {
+          await promptTurn(session, steers, RESUME_NUDGE);
+          if (aborted) {
+            await abortPromise;
+            await persistPartialAssistant();
+            return;
+          }
+          currentPromptUsage = subtractUsage(getSessionTokenUsage(session), baselineUsage);
         }
         // Did the work and wrote no answer: asked once more, out of the person's sight.
         if (endedWithoutAnswer(lastCall, tools.values(), currentPromptUsage)) {
