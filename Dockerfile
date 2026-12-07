@@ -44,11 +44,9 @@ ENV XDG_CACHE_HOME=/app/data/.cache
 
 RUN mkdir -p "${TMPDIR}" "${PLAYWRIGHT_BROWSERS_PATH}" "${npm_config_cache}" "${XDG_CACHE_HOME}"
 
-# fd-find and ripgrep are what the agent's find and grep tools run. Without
+# ripgrep here and fd below are what the agent's grep and find tools run. Without
 # them on the system the runtime downloads them from GitHub at first use, and
-# that download fails behind a shared address (GitHub's anonymous API quota):
-# find then answered "fd is not available" in every workspace. The runtime
-# accepts Debian's `fdfind` name as it is.
+# that download fails behind a shared address (GitHub's anonymous API quota).
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     bash \
@@ -57,7 +55,6 @@ RUN apt-get update \
     curl \
     dnsutils \
     ffmpeg \
-    fd-find \
     file \
     git \
     jq \
@@ -93,6 +90,23 @@ RUN apt-get update \
   && python3 -m venv --system-site-packages "${PYTHON_VENV}" \
   && "${PYTHON_VENV}/bin/python3" -m pip --version \
   && rm -rf /var/lib/apt/lists/*
+
+# fd, pinned. Debian's own package is 8.6, and the runtime's find tool passes
+# --no-require-git, which that version refuses: every search outside a git
+# repository ended in "unexpected argument".
+ARG FD_VERSION=10.3.0
+RUN set -eu; \
+  case "$(dpkg --print-architecture)" in \
+    amd64) arch=x86_64; sum=2b6bfaae8c48f12050813c2ffe1884c61ea26e750d803df9c9114550a314cd14 ;; \
+    arm64) arch=aarch64; sum=996b9b1366433b211cb3bbedba91c9dbce2431842144d925428ead0adf32020b ;; \
+    *) echo "no fd build for this architecture" >&2; exit 1 ;; \
+  esac; \
+  name="fd-v${FD_VERSION}-${arch}-unknown-linux-musl"; \
+  curl -fsSL --retry 5 -o /tmp/fd.tgz "https://github.com/sharkdp/fd/releases/download/v${FD_VERSION}/${name}.tar.gz"; \
+  echo "${sum}  /tmp/fd.tgz" | sha256sum -c -; \
+  tar -xzf /tmp/fd.tgz -C /usr/local/bin --strip-components=1 "${name}/fd"; \
+  rm /tmp/fd.tgz; \
+  fd --no-require-git --version
 
 # The document toolbelt.
 #

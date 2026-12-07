@@ -43,9 +43,21 @@ function sentences(text: string): string[] {
   return text.split(/(?<=[.!?\u2026])\s+|\n+/).filter((part) => part.trim().length > 0);
 }
 
+/**
+ * A sentence without the label it opens with. "Task: check the notes and update
+ * them" names what follows and asks nothing about scheduled tasks, yet it lost
+ * `bash` - and work handed to a project is always written that way. A label that
+ * says what to do ("Show my jobs: ...") is kept.
+ */
+function withoutLabel(sentence: string): string {
+  const label = /^[^:\n]{1,60}:(?=\s)/.exec(sentence)?.[0];
+  if (!label || !SCHEDULE_NOUN_RE.test(label) || MANAGEMENT_VERB_RE.test(label)) return sentence;
+  return sentence.slice(label.length);
+}
+
 export function hasScheduleManagementIntent(text: string): boolean {
   if (!readableForIntent(text)) return false;
-  return sentences(text).some((sentence) => {
+  return sentences(text).map(withoutLabel).some((sentence) => {
     const mentionsSchedules = SCHEDULE_NOUN_RE.test(sentence);
     const managementVerb = MANAGEMENT_VERB_RE.test(sentence);
     const changesScheduledTime = RETIME_VERB_RE.test(sentence) && CLOCK_TIME_RE.test(sentence);

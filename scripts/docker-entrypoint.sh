@@ -94,6 +94,19 @@ if [ -n "${HTTPS_PROXY:-${https_proxy:-}}" ] || [ -n "${HTTP_PROXY:-${http_proxy
   fi
 fi
 
+# Node gives its heap about half of the container's memory, and a long piece of
+# work with many page images reached that while the container had room to spare:
+# the server died in the middle of the turn. Two thirds leaves the rest for the
+# commands the agent runs. Only where a limit is set, and never over one the
+# deployment chose itself.
+MEMORY_MAX="$(cat /sys/fs/cgroup/memory.max 2>/dev/null || true)"
+if [[ "$MEMORY_MAX" =~ ^[0-9]+$ && "${NODE_OPTIONS:-}" != *max-old-space-size* ]]; then
+  HEAP_MB=$(( MEMORY_MAX / 1048576 * 2 / 3 ))
+  if (( HEAP_MB >= 512 && HEAP_MB <= 16384 )); then
+    export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=$HEAP_MB"
+  fi
+fi
+
 # Node closes an idle keep-alive connection after 5 seconds by default, while a
 # reverse proxy in front keeps reusing it for far longer. When the two land on
 # the same moment the proxy sends a request into a socket Node is closing, and

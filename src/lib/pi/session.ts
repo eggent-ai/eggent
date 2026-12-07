@@ -21,6 +21,7 @@ import { checkNewScheduleLimits, normalizePiScheduleStore } from "@/lib/pi/sched
 import { openChatSessionManager } from "@/lib/pi/session-files";
 import { logExtensionError, ownsScheduleStore, shutdownSessionExtensions } from "@/lib/pi/session-lifecycle";
 import { createSchedulePolicyExtension } from "@/lib/pi/schedule-policy";
+import { createReadGuardExtension } from "@/lib/pi/read-guard";
 import { createFileVersionsExtension } from "@/lib/files/versions/agent-hooks";
 import { createAuditExtension } from "@/lib/audit/extension";
 import { fileHistoryGuidance } from "@/lib/files/versions/service";
@@ -955,6 +956,8 @@ export async function createEggentPiSession(options: PiSessionOptions = {}) {
       (pi) => {
         mcpEvents = pi.events;
       },
+      // A public link's `read` has a boundary of its own and must not be told about files outside it.
+      ...(publicShare ? [] : [createReadGuardExtension()]),
       createSchedulePolicyExtension(isScheduledRunSessionId, SCHEDULED_RUN_REFUSAL, checkNewScheduleLimits),
       createSubagentPolicyExtension({
         monitor: subagentMonitor,

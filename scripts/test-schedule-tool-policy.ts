@@ -207,6 +207,17 @@ check("asking to see or cancel schedules still withholds Agent and bash", () => 
   }
 });
 
+check("a label at the start is not a question about scheduled work", () => {
+  for (const text of ["Job: check the notes against the book and update them", "Job in the shop project: update the price sheet"]) {
+    const s = makeSession();
+    applySchedulingToolPolicy(s, text);
+    assert.ok(s.active.includes("bash"), `${text}: bash was withheld`);
+  }
+  const asked = makeSession();
+  applySchedulingToolPolicy(asked, "Show my jobs: all of them");
+  assert.ok(!asked.active.includes("bash"));
+});
+
 check("a session that never had a tool does not gain one", () => {
   const s = makeSession(["read", "write"]);
   const limited = {

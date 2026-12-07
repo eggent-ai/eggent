@@ -19,38 +19,73 @@ export async function hasAnyChat(): Promise<boolean> {
   return (await fs.readdir(CHATS_DIR)).some((file) => file.endsWith(".json"));
 }
 
-export async function getAllChats(): Promise<ChatListItem[]> {
-  await ensureDir(CHATS_DIR);
-  const files = await fs.readdir(CHATS_DIR);
-  const chats: ChatListItem[] = [];
+function chatListItem(chat: Chat): ChatListItem {
+  return {
+    id: chat.id,
+    title: chat.title,
+    projectId: chat.projectId,
+    contextMode: chat.contextMode,
+    ...(chat.scheduledRun?.jobName ? { scheduledJob: chat.scheduledRun.jobName } : {}),
+    ...(chat.visit ? { visitFrom: chat.visit.fromTitle || chat.visit.fromChatId } : {}),
+    ...(chat.home ? { home: chat.home } : {}),
+    ...(chat.mailReply ? { mailReplyTo: chat.mailReply.contactName } : {}),
+    ...(chat.boardCard ? { boardCard: true } : {}),
+    createdAt: chat.createdAt,
+    updatedAt: chat.updatedAt,
+    messageCount: chat.messages.length,
+  };
+}
 
+/**
+ * What the list says about each chat, kept by what the file was when it was
+ * read. The sidebar asks for the list every few seconds and a chat is megabytes
+ * of tool output: a workspace with 100 MB of chats parsed all of it on every
+ * ask, several asks at a time, until the server ran out of memory in the middle
+ * of somebody's work. On `globalThis` because each route is compiled with its
+ * own copy of this module.
+ */
+interface ChatListCache {
+  items: Map<string, { identity: string; item: ChatListItem }>;
+  running: Promise<void>;
+}
+
+function chatListCache(): ChatListCache {
+  const holder = globalThis as typeof globalThis & { __eggentChatList?: ChatListCache };
+  holder.__eggentChatList ??= { items: new Map(), running: Promise.resolve() };
+  return holder.__eggentChatList;
+}
+
+async function refreshChatList(cache: ChatListCache): Promise<void> {
+  const files = (await fs.readdir(CHATS_DIR)).filter((file) => file.endsWith(".json"));
+  const present = new Set(files);
+  for (const file of cache.items.keys()) {
+    if (!present.has(file)) cache.items.delete(file);
+  }
   for (const file of files) {
-    if (!file.endsWith(".json")) continue;
+    const filePath = path.join(CHATS_DIR, file);
     try {
-      const content = await fs.readFile(path.join(CHATS_DIR, file), "utf-8");
-      const chat: Chat = JSON.parse(content);
-      chats.push({
-        id: chat.id,
-        title: chat.title,
-        projectId: chat.projectId,
-        contextMode: chat.contextMode,
-        ...(chat.scheduledRun?.jobName ? { scheduledJob: chat.scheduledRun.jobName } : {}),
-        ...(chat.visit ? { visitFrom: chat.visit.fromTitle || chat.visit.fromChatId } : {}),
-        ...(chat.home ? { home: chat.home } : {}),
-        ...(chat.mailReply ? { mailReplyTo: chat.mailReply.contactName } : {}),
-        ...(chat.boardCard ? { boardCard: true } : {}),
-        createdAt: chat.createdAt,
-        updatedAt: chat.updatedAt,
-        messageCount: chat.messages.length,
-      });
+      const stat = await fs.stat(filePath);
+      const identity = `${stat.ino}:${stat.mtimeMs}:${stat.size}`;
+      if (cache.items.get(file)?.identity === identity) continue;
+      const item = chatListItem(JSON.parse(await fs.readFile(filePath, "utf-8")) as Chat);
+      cache.items.set(file, { identity, item });
     } catch {
-      // skip corrupted files
+      // Gone or unreadable: not listed, and looked at again next time.
+      cache.items.delete(file);
     }
   }
+}
 
-  return chats.sort(
-    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-  );
+export async function getAllChats(): Promise<ChatListItem[]> {
+  await ensureDir(CHATS_DIR);
+  const cache = chatListCache();
+  // One pass at a time: each starts after the ask, so it sees what was saved before it.
+  const pass = cache.running.then(() => refreshChatList(cache));
+  cache.running = pass.catch(() => {});
+  await pass;
+  return [...cache.items.values()]
+    .map(({ item }) => ({ ...item }))
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 }
 
 // Files already looked through for credentials and found clean, by chat and by
