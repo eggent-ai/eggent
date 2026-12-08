@@ -182,9 +182,29 @@ function seedFromImage(agentDir) {
   return true;
 }
 
+/**
+ * Whether whoever took the lock is certainly not running any more: a container
+ * recreated in the middle of its first start leaves the lock behind, and the
+ * next one used to wait ten minutes for it. Another host name is the container
+ * before this one; a process number that is this very process's, or nobody's,
+ * is the same container restarted.
+ */
+function holderIsGone(lockPath) {
+  try {
+    const holder = JSON.parse(fs.readFileSync(lockPath, "utf-8"));
+    if (holder.host && holder.host !== os.hostname()) return true;
+    if (!Number.isInteger(holder.pid)) return false;
+    if (holder.pid === process.pid) return true;
+    process.kill(holder.pid, 0);
+    return false;
+  } catch (error) {
+    return error?.code === "ESRCH";
+  }
+}
+
 async function withInstallLock(agentDir, fn) {
   const lockPath = path.join(agentDir, ".ensure-pi-packages.lock");
-  const lockPayload = () => JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString() }) + "\n";
+  const lockPayload = () => JSON.stringify({ pid: process.pid, host: os.hostname(), createdAt: new Date().toISOString() }) + "\n";
   for (;;) {
     try {
       const fd = fs.openSync(lockPath, "wx");
@@ -200,7 +220,7 @@ async function withInstallLock(agentDir, fn) {
       let stale = false;
       try {
         const stat = fs.statSync(lockPath);
-        stale = Date.now() - stat.mtimeMs > LOCK_STALE_MS;
+        stale = Date.now() - stat.mtimeMs > LOCK_STALE_MS || holderIsGone(lockPath);
       } catch {
         stale = true;
       }
