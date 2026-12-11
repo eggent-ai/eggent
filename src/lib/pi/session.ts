@@ -63,6 +63,7 @@ import {
   getProjectContextPath,
   readProjectContext,
 } from "@/lib/storage/project-store";
+import { applyCompactionLimit } from "@/lib/pi/compaction-limit";
 import { deploymentContext, ensureWebSearchWorkflow, fallbackRuntimeModel, getEggentAiModelLockState, getManagedProviderId, getPiModelRegistry, getPiModelRuntime, getPiSettingsManager, isManagedProviderId } from "@/lib/pi/config-store";
 import { managedDefaultTextModel, readManagedCatalog } from "@/lib/pi/managed-models";
 import { pickManagedRuntimeModel } from "@/lib/pi/project-model-choice";
@@ -1168,6 +1169,7 @@ export async function createEggentPiSession(options: PiSessionOptions = {}) {
     customTools,
     sessionManager: createSessionManager(options, cwd),
   });
+  applyCompactionLimit(session as unknown as Parameters<typeof applyCompactionLimit>[0]);
   // The callback of an MCP sign-in finishes it in the session that started it.
   if (options.chatId && !publicShare) noteMcpSession(options.chatId, session);
   sessionRef = session;
