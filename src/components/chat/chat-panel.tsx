@@ -1,5 +1,6 @@
 "use client";
 
+import { useChatUploads } from "@/store/chat-uploads";
 import { useBrowserPanel } from "@/components/browser-panel";
 import { agentOpenedBrowser } from "@/lib/browser/opened-by-agent";
 import { useChat } from "@ai-sdk/react";
@@ -1241,6 +1242,14 @@ export function ChatPanel({ initialQuickSkills = [], onboardingPending = false, 
     steerMessage,
   ]);
 
+  // A file dropped on an empty chat: it goes into the chat's files the way an
+  // attachment does, then the message about it is sent as if typed.
+  const startFromFile = useCallback(async (file: File, prompt: string) => {
+    const stored = await useChatUploads.getState().start(activeChatId || internalChatId, file);
+    if (!stored) return;
+    onSubmitRef.current(prompt);
+  }, [activeChatId, internalChatId]);
+
   // A live voice call in this chat: its tasks go through the same path a typed
   // message does - a turn of its own, or added to the one working.
   const onSubmitRef = useRef(onSubmit);
@@ -1627,6 +1636,7 @@ export function ChatPanel({ initialQuickSkills = [], onboardingPending = false, 
             reportWelcomeStep(event);
           },
         } : undefined}
+        fileStart={activeProjectId ? undefined : { onFile: startFromFile, disabled: isLoading }}
         onLaunchSkill={requestSkillLaunch}
         launchingSkill={launchingSkill}
         awaitingHistory={awaitingHistory}

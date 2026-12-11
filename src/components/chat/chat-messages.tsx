@@ -1,5 +1,6 @@
 "use client";
 
+import { FileStart, type FileStartProps } from "@/components/chat/file-start";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MessageBubble } from "./message-bubble";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -150,6 +151,8 @@ interface ChatMessagesProps {
   onResendSteer?: (view: SteerView) => void;
   /** What an empty conversation says instead of the workspace's own welcome: a shared project's, say. */
   empty?: { title: string; description?: string };
+  /** "Drop a file" over the quick-start cards of an empty chat. */
+  fileStart?: FileStartProps;
 }
 
 function interactionKindLabelKey(kind: PiPendingInteraction["kind"]): MessageKey {
@@ -389,7 +392,7 @@ function ShellCardRow({ card }: { card: ShellCard }) {
   );
 }
 
-export function ChatMessages({ messages, isLoading, errorMessage, errorActions, compactionStatus, actionNotice, pendingInteraction, onRespondToInteraction, quickSkills = [], hiredEmployees = NO_HIRED, welcome, onLaunchSkill, launchingSkill, awaitingHistory = false, steerQueue = NO_STEERS, onResendSteer, empty }: ChatMessagesProps) {
+export function ChatMessages({ messages, isLoading, errorMessage, errorActions, compactionStatus, actionNotice, pendingInteraction, onRespondToInteraction, quickSkills = [], hiredEmployees = NO_HIRED, welcome, onLaunchSkill, launchingSkill, awaitingHistory = false, steerQueue = NO_STEERS, onResendSteer, empty, fileStart }: ChatMessagesProps) {
   const { t } = useI18n();
   // The employees this workspace offers, straight from the skills the page was
   // rendered with: their home replaces the plain heading from the first paint.
@@ -525,6 +528,8 @@ export function ChatMessages({ messages, isLoading, errorMessage, errorActions, 
               </p>
             )}
           </div>
+
+          {fileStart && !empty ? <FileStart {...fileStart} /> : null}
 
           {/*
             The quick-start row is the answer to "what do I do with this?".
