@@ -42,6 +42,7 @@ import { readSteerDelivered, readSteerQueue, STEER_DELIVERED_PART, STEER_QUEUE_P
 import { useMcpApps } from "@/store/mcp-apps";
 import { steerRunOf, steerStateOf, type SteerView } from "@/components/chat/steer-bubble";
 import { chatMessagesToUIMessages, getLatestPendingInteraction } from "@/lib/chat/ui-messages";
+import { lastUserMessage } from "@/lib/chat/request-messages";
 
 function isPiRuntimeStats(value: unknown): value is PiRuntimeStats {
   return typeof value === "object" && value !== null;
@@ -614,6 +615,14 @@ export function ChatPanel({ initialQuickSkills = [], onboardingPending = false, 
             ...(openFile ? { openFile } : {}),
           };
         },
+        // The server keeps the conversation and reads only the newest message
+        // the person wrote. Sending the whole history with every message made a
+        // long chat's request hundreds of kilobytes (750 KB for a working day
+        // of screenshots and tables), which a slow link took over a minute to
+        // upload, and the proxy gave up at sixty seconds.
+        prepareSendMessagesRequest: ({ id, messages, trigger, messageId, body }) => ({
+          body: { ...body, id, trigger, messageId, messages: lastUserMessage(messages) },
+        }),
       }),
     []
   );
