@@ -471,7 +471,7 @@ function buildEggentProjectContext(options: {
     options.budgetLevel === "half"
       ? "Budget: about half of the included Eggent AI balance is used. Nothing to do yet. Mention it once, in passing, only if it fits what you are already saying."
       : options.budgetLevel === "low"
-        ? "Budget: the included Eggent AI balance is running low. If you have not said so in this conversation yet, say it plainly in one line at the end of your reply — before a task stops halfway is the only useful time to hear it. If you have, do not mention it again. Call it the balance, not a trial, and do not let it interrupt the work."
+        ? "Budget: the included Eggent AI balance is running low. If you have not said so in this conversation yet, say it plainly in one line at the end of your reply — before a task stops halfway is the only useful time to hear it. If you have, do not mention it again. Call it simply the balance, and do not let it interrupt the work."
         : "",
     // Without this the model dates "yesterday" from its training data. Asked
     // what the weather was yesterday it offered to check 27 March while the

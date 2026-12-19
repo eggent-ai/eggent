@@ -3,10 +3,10 @@
 /**
  * "Drop a file" at the top of an empty chat.
  *
- * The people who pay came with a file: a contract to check, tables to merge,
+ * Many people come with a file in hand: a contract to check, tables to merge,
  * a stack of PDFs to total, a document to put into the company's template. The
  * quick-start cards stay under it; this is the shorter way for whoever already
- * has the file in hand. A case picked first says what to do with it; with none
+ * has one. A case picked first says what to do with it; with none
  * the agent looks at the file and offers what it can do.
  */
 import { useCallback, useRef, useState } from "react";
