@@ -1229,9 +1229,11 @@ export async function managePiSchedules(options: {
       currentSession: options.currentSession,
     });
     // Changing what a task says or when it runs needs the scheduler that holds
-    // it. Switching one off needs nothing armed, and switching one on brings a
+    // it. One that is switched off is held by nobody: after a restart its store
+    // is all there is of it, and a new time for it was refused without a word.
+    // Switching one off needs nothing armed, and switching one on brings a
     // scheduler up for it below.
-    if (!targetSession && (nextSchedule || nextPrompt)) {
+    if (!targetSession && target.job.enabled !== false && (nextSchedule || nextPrompt)) {
       return {
         action: options.action,
         scope: options.scope ?? "current",
@@ -1331,7 +1333,8 @@ export async function managePiSchedules(options: {
           scope: options.scope ?? "current",
           updated: true,
           rearmed: false,
-          enabled: nextEnabled,
+          enabled: updatedJob.enabled !== false,
+          ...(detected ? { nextRun: detected.nextRun } : {}),
           job: updatedJob,
         };
       }

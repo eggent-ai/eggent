@@ -3,6 +3,7 @@ import fs from "fs/promises";
 import path from "path";
 import { getAllProjects, getWorkDir } from "@/lib/storage/project-store";
 import { managePiSchedules } from "@/lib/pi/schedule-host";
+import { detectSchedule } from "@/lib/pi/schedule-policy";
 
 export const dynamic = "force-dynamic";
 
@@ -114,6 +115,12 @@ export async function POST(request: Request) {
     if (action === "retime") {
       const schedule = body?.schedule?.trim();
       if (!schedule) return NextResponse.json({ error: "schedule is required" }, { status: 400 });
+      // A line that cannot be read is the person's to correct, not a fault of the server.
+      try {
+        detectSchedule(schedule);
+      } catch (error) {
+        return NextResponse.json({ error: error instanceof Error ? error.message : "Unreadable schedule" }, { status: 400 });
+      }
       const result = await managePiSchedules({ action: "update", scope: "all", jobId, schedule });
       return NextResponse.json(result);
     }

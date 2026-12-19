@@ -334,6 +334,20 @@ await check("changing the wording still needs the scheduler that holds the task"
   assert.match(String((result as { error?: string }).error), /not live/);
 });
 
+await check("a task that is switched off takes a new time with nobody holding it, and stays off", async () => {
+  await seed({ ...BASE, enabled: false, pausedBy: "user", pausedAt: "2026-12-11T06:00:00.000Z" });
+  const result = await managePiSchedules({ action: "update", scope: "current", cwd: workDir, jobId: "job-1", schedule: "0 30 8 * * 2" });
+  assert.deepEqual([(result as { updated?: boolean }).updated, (result as { enabled?: boolean }).enabled], [true, false], JSON.stringify(result));
+  const job = await readJob();
+  assert.deepEqual([job.schedule, job.enabled, job.pausedBy], ["0 30 8 * * 2", false, "user"]);
+});
+
+await check("a line nobody can read leaves it as it was", async () => {
+  await seed({ ...BASE, enabled: false, pausedBy: "user" });
+  await assert.rejects(managePiSchedules({ action: "update", scope: "current", cwd: workDir, jobId: "job-1", schedule: "abc" }));
+  assert.equal((await readJob()).schedule, BASE.schedule);
+});
+
 await check("resuming clears the pause and the record of trouble, and re-arms a live scheduler", async () => {
   resetScheduleHealth();
   await seed({ ...BASE, enabled: false, pausedBy: "eggent", pausedReason: "refused", pausedAt: "2026-10-11T06:00:00.000Z", pausedDetail: "Limit reached" });

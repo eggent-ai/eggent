@@ -95,6 +95,11 @@ export default function PiSchedulesPage() {
         window.alert(result.error);
         return;
       }
+      // Answered, and nothing was changed: the page used to say nothing, as if it had been.
+      if (action !== "resume" && result?.updated === false) {
+        window.alert(t("schedules.changeFailed"));
+        return;
+      }
       // A resume that switched the task on but could not start its scheduler
       // answers 200 with the reason; the person should see it.
       if (action === "resume" && result && typeof result.error === "string") window.alert(t("schedules.resumeFailed"));
