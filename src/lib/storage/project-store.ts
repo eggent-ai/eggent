@@ -188,15 +188,38 @@ function normalizeMcpServersFile(parsed: unknown): ProjectMcpConfig | null {
 }
 
 /**
- * Load MCP servers config for a project. Returns null if file missing or invalid.
- * Supports Cursor format (mcpServers object) and legacy format (servers array).
+ * One change to a scope's .mcp.json at a time.
+ *
+ * Every change here reads the list, alters it and writes it back, so two at once kept
+ * only the last one's: an agent adding two servers in one step was left with one. On
+ * `globalThis` because each route is compiled with its own copy of this module. Not
+ * re-entrant: nothing called inside may come back here for the same scope.
  */
+async function withMcpFile<T>(projectId: string, work: () => Promise<T>): Promise<T> {
+  const holder = globalThis as typeof globalThis & { __eggentMcpFileQueues?: Map<string, Promise<unknown>> };
+  const queues = (holder.__eggentMcpFileQueues ??= new Map());
+  const key = path.resolve(getProjectMcpServersPath(projectId));
+  const turn = (queues.get(key) ?? Promise.resolve()).then(work, work);
+  // What waits behind goes on whether this one worked out or not.
+  const settled = turn.then(() => undefined, () => undefined);
+  queues.set(key, settled);
+  try {
+    return await turn;
+  } finally {
+    if (queues.get(key) === settled) queues.delete(key);
+  }
+}
+
 async function readProjectMcpServersRaw(projectId: string): Promise<string | null> {
   const primary = await readTextIfExists(getProjectMcpServersPath(projectId));
   if (primary !== null) return primary;
   return readTextIfExists(getLegacyProjectMcpServersPath(projectId));
 }
 
+/**
+ * Load MCP servers config for a project. Returns null if file missing or invalid.
+ * Supports Cursor format (mcpServers object) and legacy format (servers array).
+ */
 export async function loadProjectMcpServers(
   projectId: string
 ): Promise<ProjectMcpConfig | null> {
@@ -295,38 +318,40 @@ export async function upsertProjectMcpServer(
   const idErr = validateMcpServerId(id);
   if (idErr) return { success: false, error: idErr };
 
-  const cursor = await loadProjectMcpServersFileCursor(projectId);
-  const existed = Object.prototype.hasOwnProperty.call(cursor.mcpServers, id);
+  return withMcpFile(projectId, async () => {
+    const cursor = await loadProjectMcpServersFileCursor(projectId);
+    const existed = Object.prototype.hasOwnProperty.call(cursor.mcpServers, id);
 
-  if (server.transport === "http") {
-    const url = server.url.trim();
-    if (!url) return { success: false, error: "HTTP MCP server url is required." };
-    const headers = normalizeStringRecord(server.headers);
-    cursor.mcpServers[id] = headers ? { url, headers } : { url };
-  } else {
-    const command = server.command.trim();
-    if (!command) {
-      return { success: false, error: "STDIO MCP server command is required." };
+    if (server.transport === "http") {
+      const url = server.url.trim();
+      if (!url) return { success: false, error: "HTTP MCP server url is required." };
+      const headers = normalizeStringRecord(server.headers);
+      cursor.mcpServers[id] = headers ? { url, headers } : { url };
+    } else {
+      const command = server.command.trim();
+      if (!command) {
+        return { success: false, error: "STDIO MCP server command is required." };
+      }
+      const args = Array.isArray(server.args)
+        ? server.args.map((a) => a.trim()).filter((a) => a.length > 0)
+        : undefined;
+      const env = normalizeStringRecord(server.env);
+      const stdioEntry: {
+        command: string;
+        args?: string[];
+        env?: Record<string, string>;
+        cwd?: string;
+      } = { command };
+      if (args && args.length > 0) stdioEntry.args = args;
+      if (env) stdioEntry.env = env;
+      if (server.cwd?.trim()) stdioEntry.cwd = server.cwd.trim();
+      cursor.mcpServers[id] = stdioEntry;
     }
-    const args = Array.isArray(server.args)
-      ? server.args.map((a) => a.trim()).filter((a) => a.length > 0)
-      : undefined;
-    const env = normalizeStringRecord(server.env);
-    const stdioEntry: {
-      command: string;
-      args?: string[];
-      env?: Record<string, string>;
-      cwd?: string;
-    } = { command };
-    if (args && args.length > 0) stdioEntry.args = args;
-    if (env) stdioEntry.env = env;
-    if (server.cwd?.trim()) stdioEntry.cwd = server.cwd.trim();
-    cursor.mcpServers[id] = stdioEntry;
-  }
 
-  const filePath = getProjectMcpServersPath(projectId);
-  await replaceTextFile(filePath, JSON.stringify(cursor, null, 2));
-  return { success: true, filePath, action: existed ? "updated" : "created" };
+    const filePath = getProjectMcpServersPath(projectId);
+    await replaceTextFile(filePath, JSON.stringify(cursor, null, 2));
+    return { success: true, filePath, action: existed ? "updated" : "created" };
+  });
 }
 
 export async function deleteProjectMcpServer(
@@ -337,15 +362,17 @@ export async function deleteProjectMcpServer(
   const idErr = validateMcpServerId(id);
   if (idErr) return { success: false, error: idErr };
 
-  const cursor = await loadProjectMcpServersFileCursor(projectId);
-  if (!Object.prototype.hasOwnProperty.call(cursor.mcpServers, id)) {
-    return { success: false, error: `MCP server "${id}" not found.` };
-  }
+  return withMcpFile(projectId, async () => {
+    const cursor = await loadProjectMcpServersFileCursor(projectId);
+    if (!Object.prototype.hasOwnProperty.call(cursor.mcpServers, id)) {
+      return { success: false, error: `MCP server "${id}" not found.` };
+    }
 
-  delete cursor.mcpServers[id];
-  const filePath = getProjectMcpServersPath(projectId);
-  await replaceTextFile(filePath, JSON.stringify(cursor, null, 2));
-  return { success: true, filePath };
+    delete cursor.mcpServers[id];
+    const filePath = getProjectMcpServersPath(projectId);
+    await replaceTextFile(filePath, JSON.stringify(cursor, null, 2));
+    return { success: true, filePath };
+  });
 }
 
 export async function saveProjectMcpServersContent(
@@ -411,7 +438,7 @@ export async function saveProjectMcpServersContent(
   const content = JSON.stringify(cursor, null, 2);
 
   const filePath = getProjectMcpServersPath(projectId);
-  await replaceTextFile(filePath, content);
+  await withMcpFile(projectId, () => replaceTextFile(filePath, content));
 
   return {
     success: true,
@@ -425,25 +452,27 @@ export async function ensureProjectMcpAdapterConfig(
   projectId: string,
   cwd?: string
 ): Promise<string> {
-  const sourcePath = getProjectMcpServersPath(projectId);
-  let content = await readProjectMcpServersRaw(projectId);
-  if (content === null) {
-    content = JSON.stringify({ mcpServers: {} }, null, 2);
-  }
+  return withMcpFile(projectId, async () => {
+    const sourcePath = getProjectMcpServersPath(projectId);
+    let content = await readProjectMcpServersRaw(projectId);
+    if (content === null) {
+      content = JSON.stringify({ mcpServers: {} }, null, 2);
+    }
 
-  // The scope's own file never leaves this machine, so the cloud's return
-  // address for a sign-in goes in here and nowhere else (lib/mcp/oauth-return).
-  content = withMcpOAuthReturn(content);
+    // The scope's own file never leaves this machine, so the cloud's return
+    // address for a sign-in goes in here and nowhere else (lib/mcp/oauth-return).
+    content = withMcpOAuthReturn(content);
 
-  await replaceTextFile(sourcePath, content);
+    await replaceTextFile(sourcePath, content);
 
-  const targetDir = cwd ? path.resolve(cwd) : getWorkDir(projectId);
-  const targetPath = path.join(targetDir, PROJECT_MCP_FILENAME);
-  if (path.resolve(targetPath) !== path.resolve(sourcePath)) {
-    await replaceTextFile(targetPath, content);
-  }
+    const targetDir = cwd ? path.resolve(cwd) : getWorkDir(projectId);
+    const targetPath = path.join(targetDir, PROJECT_MCP_FILENAME);
+    if (path.resolve(targetPath) !== path.resolve(sourcePath)) {
+      await replaceTextFile(targetPath, content);
+    }
 
-  return targetPath;
+    return targetPath;
+  });
 }
 
 const SKILL_FILE = "SKILL.md";
@@ -1545,14 +1574,18 @@ async function writeTextFile(filePath: string, content: string): Promise<void> {
  * A file written over is empty for a moment. Every chat that opens looks at its project's
  * .mcp.json, and one that looked in that moment took "empty" for "missing" and wrote an
  * empty list over the person's servers: saved, shown as saved, and gone at the next chat.
- * A file that already holds these words is left alone.
+ * A file that already holds these words is left alone, and one that is replaced keeps
+ * who may read it: this one can hold tokens.
  */
 async function replaceTextFile(filePath: string, content: string): Promise<void> {
   if ((await readTextIfExists(filePath)) === content) return;
   await ensureDir(path.dirname(filePath));
   const temp = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
   try {
-    await fs.writeFile(temp, content, "utf-8");
+    const mode = await fs.stat(filePath).then((stat) => stat.mode & 0o777, () => null);
+    await fs.writeFile(temp, content, mode === null ? "utf-8" : { encoding: "utf-8", mode });
+    // The mode a file is created with is cut by the umask.
+    if (mode !== null) await fs.chmod(temp, mode);
     await fs.rename(temp, filePath);
   } catch (error) {
     await fs.rm(temp, { force: true }).catch(() => undefined);
@@ -1585,7 +1618,10 @@ export async function ensureOrchestratorDiskLayout(): Promise<void> {
 
   const mcpPath = getProjectMcpServersPath(scope);
   if ((await readTextIfExists(mcpPath)) === null) {
-    await writeTextFile(mcpPath, JSON.stringify({ mcpServers: {} }, null, 2));
+    await withMcpFile(scope, async () => {
+      if ((await readTextIfExists(mcpPath)) !== null) return;
+      await replaceTextFile(mcpPath, JSON.stringify({ mcpServers: {} }, null, 2));
+    });
   }
   if ((await readTextIfExists(getProjectContextPath(scope))) === null) {
     await writeTextFile(getProjectContextPath(scope), defaultOrchestratorContext());
@@ -1609,10 +1645,14 @@ async function ensureProjectDiskLayout(project: Project): Promise<Project> {
   const mcpPath = getProjectMcpServersPath(project.id);
   // Missing, not merely empty: an empty one may be somebody's file in the middle of being written.
   if ((await readTextIfExists(mcpPath)) === null) {
-    const legacyMcp =
-      (await readTextIfExists(rootLegacyMcpPath)) ??
-      (await readTextIfExists(legacyMcpPath));
-    await replaceTextFile(mcpPath, legacyMcp ?? JSON.stringify({ mcpServers: {} }, null, 2));
+    await withMcpFile(project.id, async () => {
+      // Somebody may have saved one while this waited its turn.
+      if ((await readTextIfExists(mcpPath)) !== null) return;
+      const legacyMcp =
+        (await readTextIfExists(rootLegacyMcpPath)) ??
+        (await readTextIfExists(legacyMcpPath));
+      await replaceTextFile(mcpPath, legacyMcp ?? JSON.stringify({ mcpServers: {} }, null, 2));
+    });
   }
 
   const contextPath = getProjectContextPath(project.id);
