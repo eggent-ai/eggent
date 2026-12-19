@@ -324,9 +324,8 @@ export async function upsertProjectMcpServer(
     cursor.mcpServers[id] = stdioEntry;
   }
 
-  await ensureDir(getProjectMcpDir(projectId));
   const filePath = getProjectMcpServersPath(projectId);
-  await fs.writeFile(filePath, JSON.stringify(cursor, null, 2), "utf-8");
+  await replaceTextFile(filePath, JSON.stringify(cursor, null, 2));
   return { success: true, filePath, action: existed ? "updated" : "created" };
 }
 
@@ -344,9 +343,8 @@ export async function deleteProjectMcpServer(
   }
 
   delete cursor.mcpServers[id];
-  await ensureDir(getProjectMcpDir(projectId));
   const filePath = getProjectMcpServersPath(projectId);
-  await fs.writeFile(filePath, JSON.stringify(cursor, null, 2), "utf-8");
+  await replaceTextFile(filePath, JSON.stringify(cursor, null, 2));
   return { success: true, filePath };
 }
 
@@ -412,9 +410,8 @@ export async function saveProjectMcpServersContent(
   const cursor = normalized ? toCursorMcpServersFile(normalized) : { mcpServers: {} };
   const content = JSON.stringify(cursor, null, 2);
 
-  await ensureDir(getProjectMcpDir(projectId));
   const filePath = getProjectMcpServersPath(projectId);
-  await fs.writeFile(filePath, content, "utf-8");
+  await replaceTextFile(filePath, content);
 
   return {
     success: true,
@@ -438,14 +435,12 @@ export async function ensureProjectMcpAdapterConfig(
   // address for a sign-in goes in here and nowhere else (lib/mcp/oauth-return).
   content = withMcpOAuthReturn(content);
 
-  await ensureDir(getProjectMcpDir(projectId));
-  await fs.writeFile(sourcePath, content, "utf-8");
+  await replaceTextFile(sourcePath, content);
 
   const targetDir = cwd ? path.resolve(cwd) : getWorkDir(projectId);
   const targetPath = path.join(targetDir, PROJECT_MCP_FILENAME);
   if (path.resolve(targetPath) !== path.resolve(sourcePath)) {
-    await ensureDir(targetDir);
-    await fs.writeFile(targetPath, content, "utf-8");
+    await replaceTextFile(targetPath, content);
   }
 
   return targetPath;
@@ -1544,6 +1539,27 @@ async function writeTextFile(filePath: string, content: string): Promise<void> {
   await fs.writeFile(filePath, content, "utf-8");
 }
 
+/**
+ * Put a file in place whole, so that nobody reads it half-written.
+ *
+ * A file written over is empty for a moment. Every chat that opens looks at its project's
+ * .mcp.json, and one that looked in that moment took "empty" for "missing" and wrote an
+ * empty list over the person's servers: saved, shown as saved, and gone at the next chat.
+ * A file that already holds these words is left alone.
+ */
+async function replaceTextFile(filePath: string, content: string): Promise<void> {
+  if ((await readTextIfExists(filePath)) === content) return;
+  await ensureDir(path.dirname(filePath));
+  const temp = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  try {
+    await fs.writeFile(temp, content, "utf-8");
+    await fs.rename(temp, filePath);
+  } catch (error) {
+    await fs.rm(temp, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
 function defaultProjectMemory(projectName: string): string {
   return [`# ${projectName} memory`, "", "Persistent notes for this project/pi agent.", ""].join("\n");
 }
@@ -1591,11 +1607,12 @@ async function ensureProjectDiskLayout(project: Project): Promise<Project> {
   const legacyMcpPath = path.join(projectMetaDir(project.id), "mcp", "servers.json");
   const rootLegacyMcpPath = getLegacyProjectMcpServersPath(project.id);
   const mcpPath = getProjectMcpServersPath(project.id);
-  if (!(await readTextIfExists(mcpPath))) {
+  // Missing, not merely empty: an empty one may be somebody's file in the middle of being written.
+  if ((await readTextIfExists(mcpPath)) === null) {
     const legacyMcp =
       (await readTextIfExists(rootLegacyMcpPath)) ??
       (await readTextIfExists(legacyMcpPath));
-    await writeTextFile(mcpPath, legacyMcp ?? JSON.stringify({ mcpServers: {} }, null, 2));
+    await replaceTextFile(mcpPath, legacyMcp ?? JSON.stringify({ mcpServers: {} }, null, 2));
   }
 
   const contextPath = getProjectContextPath(project.id);
